@@ -11,8 +11,6 @@
   const providerTtlMs = 5 * 60_000;
   const maxCachedSamples = 32;
   const maxSuggestionLength = 600;
-  // 官方身份不归本功能管：它们走原生控制器或保持原样。
-  const officialProviders = new Set(["openai", "amazon-bedrock", "amazonbedrock"]);
 
   // 状态挂在 window 上：设置心跳会重新执行本脚本，进行中的采样和去重缓存不能丢。
   const state = root.__codexPlusNativePredictionsState && typeof root.__codexPlusNativePredictionsState === "object"
@@ -39,7 +37,7 @@
         enhancementsEnabled: settings.enhancementsEnabled === true,
         codexAppNativePredictions: settings.codexAppNativePredictions === true,
         nativePredictionsLocalApiConfigured: settings.nativePredictionsLocalApiConfigured === true,
-        provider: settings.nativePredictionsProviderId,
+        provider: settings.nativePredictionsLocalApiConfigured === true ? settings.nativePredictionsProviderId : null,
       } : null;
       if (previous !== state.settings?.provider) {
         cancelAll("provider-changed");
@@ -319,7 +317,7 @@
   }
 
   function customProvider(provider) {
-    return typeof provider === "string" && provider.trim() !== "" && !officialProviders.has(provider.trim().toLowerCase());
+    return typeof provider === "string" && provider.trim() !== "" && provider.trim().toLowerCase() !== "openai";
   }
 
   function bridge() {
@@ -644,7 +642,8 @@
     return (async () => {
       const details = await threadProvider(target.threadId);
       if (!runtime.relax("local") || runtime.status().provider !== status.provider) return null;
-      if (!customProvider(details?.provider)) {
+      if (!details?.provider?.trim()) return null;
+      if (!customProvider(details.provider)) {
         return officialAllowed ? delegate(service, target, callback) : null;
       }
       // thread/sample 继承已加载线程的供应商。切换后的旧线程不能向旧供应商继续采样。

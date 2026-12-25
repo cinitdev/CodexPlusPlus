@@ -69,10 +69,12 @@ requires_openai_auth = true
                 "nativePredictionsProviderId": "cmaggregate",
             })
         );
-        for auth in ["true", "false"] {
-            let config = CUSTOM.replace("true", auth).replace("cmaggregate", "another");
-            let projected = runtime_settings_from_config(&settings, &config);
-            assert_eq!(projected.native_predictions_provider_id.as_deref(), Some("another"));
+        for id in ["another", "amazon-bedrock", "amazonBedrock"] {
+            for auth in ["true", "false"] {
+                let config = CUSTOM.replace("true", auth).replace("cmaggregate", id);
+                let projected = runtime_settings_from_config(&settings, &config);
+                assert_eq!(projected.native_predictions_provider_id.as_deref(), Some(id));
+            }
         }
         settings.codex_app_native_predictions = false;
         settings.codex_app_native_fast_unlock = true;
@@ -81,8 +83,15 @@ requires_openai_auth = true
 
     #[test]
     fn inactive_entries_and_invalid_config_never_select_a_provider() {
-        let settings = BackendSettings::default();
+        let mut settings = BackendSettings::default();
+        settings.enhancements_enabled = true;
+        settings.codex_app_native_predictions = true;
         for config in [
+            "model_provider = 'missing'".to_owned(),
+            "model_provider = 'missing'\n[model_providers]".to_owned(),
+            "model_provider = 'empty'\n[model_providers.empty]".to_owned(),
+            "model_provider = 'other'\n[model_providers]\nother = 'not a table'".to_owned(),
+            format!("profile='test'\n{CUSTOM}\n[profiles.test]\nmodel_provider='missing'"),
             CUSTOM.replacen("cmaggregate", "openai", 1),
             CUSTOM.replace("cmaggregate", "OpenAI"),
             CUSTOM.replacen("cmaggregate", "unknown", 1),

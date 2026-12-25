@@ -151,12 +151,48 @@ async function runGateTests() {
 }
 
 async function runSamplingTests() {
+  {
+    const { api, sent } = harness();
+    api.runtime.update({ ...enabled, nativePredictionsLocalApiConfigured: false });
+    assert.equal(api.rewriter.enabled(), false, "缺少供应商配置时即使保留旧 ID 也不接管");
+    assert.equal(api.request({}, target()), undefined);
+    assert.equal(sent.length, 0);
+  }
+  for (const provider of ["amazon-bedrock", "amazonBedrock", "another-relay"]) {
+    const { api, samples, respondSample } = harness({ provider });
+    api.runtime.update({ ...enabled, nativePredictionsProviderId: provider });
+    api.observePreference(true);
+    const pending = api.request({}, target());
+    await flush();
+    assert.equal(samples().length, 1, provider);
+    respondSample(samples()[0], { result: { text: '{"suggestion":"next"}' } });
+    assert.equal((await pending).text, "next");
+  }
+  {
+    const { api, samples, cancels } = harness();
+    api.observePreference(true);
+    const pending = api.request({}, target());
+    await flush();
+    api.runtime.update({ ...enabled, nativePredictionsLocalApiConfigured: false, nativePredictionsProviderId: null });
+    assert.equal(await pending, null);
+    assert.equal(cancels().length, 1);
+    assert.equal(api.request({}, target("next")), undefined);
+    assert.equal(samples().length, 1);
+  }
   for (const provider of ["openai", "OpenAI", "", null]) {
     const { api, sent } = harness();
     api.runtime.update({ ...enabled, nativePredictionsProviderId: provider });
     assert.equal(api.rewriter.enabled(), false);
     assert.equal(api.request({}, target()), undefined);
     assert.equal(sent.length, 0);
+  }
+  for (const provider of [null, " "]) {
+    const { api, samples } = harness({ provider });
+    api.state.officialGate = true;
+    api.observePreference(true);
+    const service = { requestUserMessagePrediction: () => assert.fail("缺少线程供应商时不转发") };
+    assert.equal(await api.request(service, target()), null);
+    assert.equal(samples().length, 0);
   }
   {
     const { api, samples } = harness({provider: "old-relay"});

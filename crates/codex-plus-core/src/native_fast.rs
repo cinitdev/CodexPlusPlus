@@ -30,7 +30,12 @@ pub(crate) fn local_api_configured_from_home(home: &Path) -> bool {
 }
 
 fn local_api_configured_from_config(contents: &str) -> bool {
-    matches!(custom_responses_provider(contents), Some((_, false)))
+    // Bedrock 的限制仅适用于 Fast，输入预测按实际存在的供应商配置判断。
+    custom_responses_provider(contents).is_some_and(|(id, requires_auth)| {
+        !requires_auth
+            && !id.eq_ignore_ascii_case("amazon-bedrock")
+            && !id.eq_ignore_ascii_case("amazonBedrock")
+    })
 }
 
 /// Fast 只接受无需官方登录的配置。输入预测只用供应商标识，鉴权交给 app-server。
@@ -53,18 +58,12 @@ pub(crate) fn custom_responses_provider(contents: &str) -> Option<(String, bool)
         .and_then(Item::as_str)
         .map(str::trim)
         .filter(|id| !id.is_empty())?;
-    // 官方登录与 Bedrock 继续遵循原生身份门控，不能借配置覆盖放行空账号。
-    if ["openai", "amazon-bedrock", "amazonBedrock"]
-        .iter()
-        .any(|reserved| provider_id.eq_ignore_ascii_case(reserved))
-    {
+    if provider_id.eq_ignore_ascii_case("openai") {
         return None;
     }
-    let provider = document
-        .get("model_providers")
-        .and_then(Item::as_table_like)
-        .and_then(|providers| providers.get(provider_id))
-        .and_then(Item::as_table_like)?;
+    // 必须命中同名配置，不回退到其他条目。
+    let providers = document.get("model_providers")?.as_table_like()?;
+    let provider = providers.get(provider_id)?.as_table_like()?;
     // 只接受明确声明的 Responses API 连接。配置缺失、无效或身份未知时不放行。
     let requires_auth = provider.get("requires_openai_auth")?.as_bool()?;
     if provider.get("wire_api")?.as_str()? != "responses" {

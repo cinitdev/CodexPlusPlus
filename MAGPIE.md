@@ -4,7 +4,7 @@
 
 ## 使用
 
-1. 正常使用 Codex 已有的供应商配置。有效的 `model_provider` 为 `openai` 或未配置时，保留官方输入预测。选中 `cmaggregate` 时，读取 `[model_providers.cmaggregate]`。其他自定义 ID 同理。启用 profile 时沿用 Codex 的优先级。
+1. 按当前生效的 `model_provider` 选择供应商，启用 profile 时沿用 Codex 的优先级。仅 `openai` 按名称排除，保留官方预测。其他 ID 必须有对应的 `[model_providers.<ID>]`。未指定 ID、同名配置缺失或配置无效时不启用增强预测，也不会选用其他条目。
 2. 从[本分支 Releases](https://github.com/cinitdev/CodexPlusPlus/releases/latest) 下载 x64 ZIP，解压到独立目录。保存当前工作，正常退出旧 Codex++ 与 Codex 后运行新版，避免两个管理器共用单实例锁。
 3. 沿用增强总开关和“原生输入预测（实验）”。关闭供应商配置切换、供应商同步、自动接管及其他附加功能。无需启用聚合 API、Stepwise 或 Fast。通过管理器启动桌面端，确保原生“显示预测”已启用。
 4. 自定义供应商应配置有效的 HTTP(S) 地址、`wire_api = "responses"` 和布尔值 `requires_openai_auth`。true 与 false 均可。账号套餐不参与选择，登录与鉴权仍由 Codex 处理。更换供应商后重启桌面端，让会话和配置一致。
