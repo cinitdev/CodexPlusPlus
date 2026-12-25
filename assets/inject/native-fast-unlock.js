@@ -814,7 +814,7 @@
     const features = {
       fast: runtime.status().enabled,
       picker: root.__codexPlusGatewayPickerPatchRequested === true,
-      magpie: active.some(item => item.id === "predictions") && !!root.__codexPlusMagpie,
+      predictions: active.some(item => item.id === "predictions"),
     };
     if (!active.length && !features.picker) return { ok: false, modules: [], diagnostics: { reason: "disabled", rewriters: {} } };
     // Rspack 的 runtime 排在所有入口脚本最后：26.1111 起入口从 4 个变成 5 个（#3103），
@@ -834,7 +834,7 @@
       ? matchedEntries
       : [...matchedEntries.slice(0, 16), ...matchedEntries.slice(-(maxEntries - 16))];
     const rspack = root.__codexPlusNativeFastRspack;
-    if ((features.fast || features.picker || features.magpie) && rspack) {
+    if ((features.fast || features.picker || features.predictions) && rspack) {
       const candidates = [];
       for (const url of entries.filter(url => /\/\d+\.[a-f\d]+\.js$/.test(url))) {
         let source;

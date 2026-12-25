@@ -43,7 +43,7 @@ struct InterceptorState {
     failure_reason: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct ModuleSettings {
     fast: crate::native_fast::RuntimeSettings,
     predictions: crate::native_predictions::RuntimeSettings,
@@ -868,6 +868,7 @@ mod tests {
                 enhancements_enabled: true,
                 codex_app_native_predictions: predictions,
                 native_predictions_local_api_configured: local_api,
+                native_predictions_provider_id: local_api.then(|| "custom".to_owned()),
             },
         }
     }
@@ -1397,6 +1398,7 @@ mod tests {
                 "codexAppNativePredictions": true,
                 "enhancementsEnabled": true,
                 "nativePredictionsLocalApiConfigured": true,
+                "nativePredictionsProviderId": "custom",
             })
         );
         assert!(bootstrap.contains("__codexPlusNativeFastPatchState='armed'"));

@@ -165,7 +165,7 @@
       "group": "input",
       "control": "bool",
       "title": "原生输入预测（实验）",
-      "description": "实验功能，默认关闭。本机对话的原生预测触发时，将最近最多四轮的用户文本和最终回复发给 Magpie 配置的 API Key / 自定义供应商，消耗其额度。按 Tab 接受一条灰字草稿，不自动发送。需关闭供应商切换、同步和自动接管。重新启动 Codex 后生效。",
+      "description": "实验功能，默认关闭。本机对话的输入预测跟随当前选中的 API Key / 自定义供应商，使用该供应商的额度。支持两种 requires_openai_auth 设置。openai 和远程会话保持原样。按 Tab 接受草稿，不自动发送。重新启动 Codex 后生效。",
       "surfaces": [
         "codex"
       ],

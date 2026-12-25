@@ -920,14 +920,6 @@ pub async fn handle_bridge_request(
         // 开放给拓展的模型目录：只给模型列表与每模型元数据（含上下文窗口），去掉来源地址、config 路径。
         "/model-catalog/public" => ctx.runtime.codex_model_catalog().await.map(public_model_catalog_value),
         "/diagnostics/log" => diagnostic_log_value(payload.clone()),
-        // 仅供本机内置预测使用，不加入拓展路由白名单。
-        "/magpie/predict" => match ctx.settings.get_settings().await {
-            Ok(settings) if crate::magpie::enabled(&settings) => {
-                let home = ctx.settings.codex_home_dir();
-                crate::magpie::predict(&home, &payload).await
-            }
-            _ => Ok(json!({"status":"disabled"})),
-        },
         "/llm-proxy" => llm_proxy_value(payload.clone()).await,
         "/ads" => ctx.runtime.ads().await,
         "/script-market/list" => ctx.runtime.script_market_list().await,
@@ -1577,6 +1569,7 @@ fn settings_payload_value(
     );
     settings.dictation = crate::dictation::effective_settings(&settings);
     let native_fast = crate::native_fast::runtime_settings(&settings);
+    let predictions = crate::native_predictions::runtime_settings(&settings);
     // 页面心跳比较这两项，发拓展事件 relayProfile/switched、modelCatalog/changed（见 40-backend-settings.js）。
     let active_relay_profile_public = public_active_relay_profile(&settings);
     let catalog_fingerprint = model_catalog_fingerprint(&settings);
@@ -1657,10 +1650,13 @@ fn settings_payload_value(
             "nativeFastLocalApiConfigured".to_string(),
             Value::Bool(native_fast.native_fast_local_api_configured),
         );
-        // 原生输入预测与 Fast 共用同一份本机自定义 API 判定，只读一次 config.toml。
         object.insert(
             "nativePredictionsLocalApiConfigured".to_string(),
-            Value::Bool(native_fast.native_fast_local_api_configured),
+            Value::Bool(predictions.native_predictions_local_api_configured),
+        );
+        object.insert(
+            "nativePredictionsProviderId".to_string(),
+            json!(predictions.native_predictions_provider_id),
         );
     }
     Ok(value)

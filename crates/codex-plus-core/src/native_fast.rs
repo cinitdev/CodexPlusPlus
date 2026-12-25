@@ -30,60 +30,49 @@ pub(crate) fn local_api_configured_from_home(home: &Path) -> bool {
 }
 
 fn local_api_configured_from_config(contents: &str) -> bool {
-    let Ok(document) = contents.parse::<DocumentMut>() else {
-        return false;
-    };
+    matches!(custom_responses_provider(contents), Some((_, false)))
+}
+
+/// Fast 只接受无需官方登录的配置。输入预测只用供应商标识，鉴权交给 app-server。
+pub(crate) fn custom_responses_provider(contents: &str) -> Option<(String, bool)> {
+    let document = contents.parse::<DocumentMut>().ok()?;
     // 不从管理器的选中档案猜身份：关闭配置同步或外部编辑后，实际生效的配置可能不同。
     let profile = match document.get("profile") {
         None => None,
-        Some(item) => {
-            let Some(profile) = item.as_str().and_then(|name| {
-                document
-                    .get("profiles")?
-                    .as_table_like()?
-                    .get(name)?
-                    .as_table_like()
-            }) else {
-                return false;
-            };
-            Some(profile)
-        }
+        Some(item) => Some(
+            document
+                .get("profiles")?
+                .as_table_like()?
+                .get(item.as_str()?)?
+                .as_table_like()?,
+        ),
     };
-    let Some(provider_id) = profile
+    let provider_id = profile
         .and_then(|profile| profile.get("model_provider"))
         .or_else(|| document.get("model_provider"))
         .and_then(Item::as_str)
         .map(str::trim)
-        .filter(|id| !id.is_empty())
-    else {
-        return false;
-    };
+        .filter(|id| !id.is_empty())?;
     // 官方登录与 Bedrock 继续遵循原生身份门控，不能借配置覆盖放行空账号。
     if ["openai", "amazon-bedrock", "amazonBedrock"]
         .iter()
         .any(|reserved| provider_id.eq_ignore_ascii_case(reserved))
     {
-        return false;
+        return None;
     }
-    let Some(provider) = document
+    let provider = document
         .get("model_providers")
         .and_then(Item::as_table_like)
         .and_then(|providers| providers.get(provider_id))
-        .and_then(Item::as_table_like)
-    else {
-        return false;
-    };
+        .and_then(Item::as_table_like)?;
     // 只接受明确声明的 Responses API 连接。配置缺失、无效或身份未知时不放行。
-    if provider.get("requires_openai_auth").and_then(Item::as_bool) != Some(false)
-        || provider.get("wire_api").and_then(Item::as_str) != Some("responses")
-    {
-        return false;
+    let requires_auth = provider.get("requires_openai_auth")?.as_bool()?;
+    if provider.get("wire_api")?.as_str()? != "responses" {
+        return None;
     }
-    provider
-        .get("base_url")
-        .and_then(Item::as_str)
-        .and_then(|value| reqwest::Url::parse(value.trim()).ok())
-        .is_some_and(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+    let url = reqwest::Url::parse(provider.get("base_url")?.as_str()?.trim()).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+        .then(|| (provider_id.to_owned(), requires_auth))
 }
 
 #[cfg(test)]

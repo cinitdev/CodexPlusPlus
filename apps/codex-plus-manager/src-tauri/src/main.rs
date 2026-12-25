@@ -10,18 +10,6 @@ fn main() {
         std::process::exit(code);
     }
     let args: Vec<_> = std::env::args_os().collect();
-    // 只发一段固定的合成对话，提前退出，不启动管理器或读取实际会话。
-    if args.get(1).is_some_and(|arg| arg == "--magpie-smoke-test") {
-        let result = tauri::async_runtime::block_on(codex_plus_core::magpie::smoke_test());
-        match result {
-            Ok(value) => println!("{value}"),
-            Err(_) => {
-                eprintln!("Magpie prediction check failed");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     // Skydive 按需透明路由守护进程（LaunchDaemon），必须在 GUI、单实例锁和日志之前处理。
     #[cfg(unix)]
     if args.get(1).is_some_and(|arg| {

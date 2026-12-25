@@ -18,11 +18,13 @@ const html = read(base+Number(index.offset),index.size).toString();
 const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m=>({src:new URL(m[1],"app://-/").href}));
 const box = vm.createContext({ URL, console, setTimeout, clearTimeout });
 box.window = box;
-for (const name of ["native-fast-unlock","native-fast-rspack","native-predictions","magpie"]) {
+for (const name of ["native-fast-unlock","native-fast-rspack","native-predictions"]) {
   const src = fs.readFileSync(path.join(__dirname, "../assets/inject/" + name + ".js"), "utf8");
   vm.runInContext(src,box,{timeout:3000,filename:name});
 }
-box.__codexPlusNativePredictions.runtime.update({ enhancementsEnabled:true, codexAppNativePredictions:true });
+const predictions = box.__codexPlusNativePredictions;
+const enabled = { enhancementsEnabled:true, codexAppNativePredictions:true };
+predictions.runtime.update({...enabled,nativePredictionsLocalApiConfigured:true,nativePredictionsProviderId:"cmaggregate"});
 const entries = new Map();
 const factories = [];
 for (const [name,v] of Object.entries(tree)) {
@@ -31,7 +33,7 @@ for (const [name,v] of Object.entries(tree)) {
 for (const [name,v] of Object.entries(tree.async.files)) {
   if (!name.endsWith(".js") || !v.offset) continue;
   const code = read(base+Number(v.offset),v.size).toString();
-  if (!code.includes(".requestUserMessagePrediction(")) continue;
+  if (!predictions.rspackTarget(code)) continue;
   const start = code.indexOf("export const __webpack_modules__=");
   assert.ok(start>=0);
   const body = code.slice(start+"export const __webpack_modules__=".length).split("\n//# sourceMappingURL=")[0].trim().replace(/;$/,"");
@@ -39,7 +41,7 @@ for (const [name,v] of Object.entries(tree.async.files)) {
   const modules = vm.runInNewContext("("+body+")",{}, {timeout:3000});
   for (const [key,fn] of Object.entries(modules)) {
     const source = Function.prototype.toString.call(fn);
-    if (source.includes(".requestUserMessagePrediction(")) {
+    if (predictions.rspackTarget(source)) {
       factories.push({key,source});
       console.log(name,key,source.length);
     }
@@ -56,11 +58,15 @@ fs.closeSync(fd);
   });
   console.log(JSON.stringify(result.diagnostics));
   assert.equal(result.ok,true);
-  assert.equal(result.diagnostics.rewriters.predictions,"magpie");
+  assert.equal(result.diagnostics.rewriters.predictions,"patched");
   assert.equal(result.diagnostics.rewriters.fast,undefined);
   const body = result.modules[0].patchedSource;
-  assert.equal(body.split("window.__codexPlusMagpie.predict(").length-1,2);
+  assert.equal(body.split("window.__codexPlusNativePredictions?.request?.(").length-1,2);
+  assert.equal(body.split("window.__codexPlusNativePredictions?.observePreference?.(").length-1,1);
+  predictions.runtime.update({...enabled,nativePredictionsLocalApiConfigured:false});
+  const official = await prepare({location:{protocol:"app:",host:"-"},document:{scripts}});
+  assert.equal(official.diagnostics.reason,"disabled");
   const check = require("node:child_process").spawnSync(process.execPath,["--check","--input-type=module"],{input:body});
   assert.equal(check.status,0,"Syntax check of transformed chunk failed");
-  console.log("PASS: both local prediction sites, Rspack registration, syntax");
+  console.log("PASS: native preferences, both sample sites, default provider untouched, Rspack and syntax");
 })().catch(e=>{console.error(e.message);process.exitCode=1});

@@ -55,8 +55,9 @@ jobs:
         if: ${{ !inputs.warm }}
         run: |
           git grep -q 'cinitdev/CodexPlusPlus/releases/latest' -- crates/codex-plus-core/src/update.rs
-          git grep -q '/magpie/predict' -- crates/codex-plus-core/src/routes.rs
-          git grep -q 'magpie' -- assets/inject/native-fast-rspack.js
+          git grep -q 'custom_responses_provider' -- crates/codex-plus-core/src/native_predictions.rs
+          git grep -q 'planRspack' -- assets/inject/native-fast-rspack.js
+          git grep -q 'method: "thread/sample"' -- assets/inject/native-predictions.js
       - id: head
         if: github.event_name != 'schedule' || steps.sync.outputs.unchanged != 'true'
         run: |
@@ -96,14 +97,17 @@ jobs:
           set -euo pipefail
           node scripts/magpie-release.mjs version
           node scripts/release-meta.mjs check "$VERSION"
-          node --test assets/inject/magpie.test.cjs assets/inject/native-fast*.test.cjs assets/inject/native-predictions.test.cjs
+          node scripts/assemble-renderer-inject.mjs --check
+          node --test assets/inject/native-fast*.test.cjs assets/inject/native-predictions.test.cjs
       - run: npm ci --prefix apps/codex-plus-manager
+      - run: node --test apps/codex-plus-manager/src/native-predictions-settings.test.ts
+        if: ${{ !inputs.warm }}
       - run: npm run vite:build --prefix apps/codex-plus-manager
       - run: node scripts/prepare-sherpa-cache.mjs
       - run: cargo build --release --locked -p codex-plus-manager --bin codex-plus-plus
       - name: Verify Rust adapter
         if: ${{ !inputs.warm }}
-        run: 'cargo test --release --locked -p codex-plus-core --lib magpie::'
+        run: 'cargo test --release --locked -p codex-plus-core --lib -- native_predictions:: native_fast::tests::'
       - name: Package x64 installer and portable zip
         if: ${{ !inputs.warm }}
         shell: pwsh
@@ -155,5 +159,5 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$COMMIT"
           gh release create "v$VERSION" --target "$COMMIT" --title "Codex++ Magpie $VERSION · Windows x64" \
-            --notes "Windows x64 · AGPL-3.0-only · Source https://github.com/$GH_REPO/tree/$COMMIT · Predictions use the local Magpie provider." \
+            --notes "Windows x64 · AGPL-3.0-only · Source https://github.com/$GH_REPO/tree/$COMMIT · Local predictions follow the selected custom Responses provider through thread/sample. OpenAI stays native." \
             --latest ./*.zip ./*-setup.exe SHA256SUMS.txt latest.json

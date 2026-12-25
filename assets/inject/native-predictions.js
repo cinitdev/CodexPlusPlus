@@ -1,7 +1,7 @@
 (() => {
   // 原生输入预测（实验）：只在本机对话 + 自定义 API 供应商时，让 Codex 自带的灰字预测与 Tab 接受可用。
   // 补丁只放宽原生预测路径上与该场景相关的门控，采样通过 app-server 的 thread/sample 完成；
-  // ChatGPT 登录、远端 / SSH / 云端对话全部回到原生实现。
+  // 只跟随本机配置的供应商，账号套餐不参与选择。官方、远端、SSH 和云端保持原样。
   const root = typeof window === "object" ? window : {};
   const id = "[A-Za-z_$][\\w$]*";
   const featureGate = "`4290031608`";
@@ -34,11 +34,18 @@
 
   const runtime = {
     update(settings) {
+      const previous = state.settings?.provider;
       state.settings = settings && typeof settings === "object" ? {
         enhancementsEnabled: settings.enhancementsEnabled === true,
         codexAppNativePredictions: settings.codexAppNativePredictions === true,
         nativePredictionsLocalApiConfigured: settings.nativePredictionsLocalApiConfigured === true,
+        provider: settings.nativePredictionsProviderId,
       } : null;
+      if (previous !== state.settings?.provider) {
+        cancelAll("provider-changed");
+        state.providers.clear();
+        state.samples.clear();
+      }
       const status = runtime.status();
       if (!status.enabled) cancelAll("disabled");
       return status;
@@ -51,7 +58,8 @@
         enabled: enhancementsEnabled && optedIn,
         enhancementsEnabled,
         optedIn,
-        localApiConfigured: settings?.nativePredictionsLocalApiConfigured === true,
+        localApiConfigured: settings?.nativePredictionsLocalApiConfigured === true && customProvider(settings.provider),
+        provider: settings?.provider,
         unsupported: state.unsupported === true,
       };
     },
@@ -169,6 +177,67 @@
     ],
   };
 
+  // 26.1212 的 Rspack 将可见性、后台完成和切回会话拆成三个工厂。
+  // 复用原有偏好、请求和取消逻辑，替换完整的 RPC 句柄解包表达式。
+  const member = id + "\\." + id;
+  const rpcCall = "(?<call>" + member + "\\((?<service>" + id + ")\\.requestUserMessagePrediction\\(" +
+    "\\k<target>,(?<callback>" + id + ")\\)\\))";
+  const rspackGate = "(?<gate>" + member + "\\(" + id + ",\"4290031608\"\\))";
+  const liveHost = g => g.event + ".hostId";
+  structures["rspack-availability"] = [{
+    kind: "availability",
+    pattern: "\\(\\{get:(?<get>" + id + ")\\}\\)=>(?<gate>\\k<get>\\(" + member + ",\"4290031608\"\\))&&" +
+      "(?<preference>" + member + "\\(\\k<get>," + member + "\\(\\)\\.enabled\\))&&null!=" + id + "\\.appServices\\.cumberbatch",
+    edits: structures["app-initial"][0].edits,
+  }];
+  structures["rspack-live"] = [{
+    kind: "live",
+    pattern: "\\((?<event>" + id + ")\\.hostId\\)\\)&&(?<current>" + id + ")\\(\\)&&" + rspackGate +
+      "\\)try\\{[\\s\\S]{0,300}?getCachedConversationMetadata\\(\\k<event>\\.conversationId\\)[\\s\\S]{0,30}?" +
+      "!\\k<current>\\(\\)\\|\\|!" + rspackGate.replace("gate>", "recheck>") +
+      "[\\s\\S]{0,600}?(?<target>" + id + ")=\\{\\.\\.\\." + id + ",generationTrigger:\"live\"\\}" +
+      "[\\s\\S]{0,260}?await " + rpcCall,
+    edits: [
+      { group: "gate", text: g => gateText(g.gate, liveHost(g), "live") },
+      { group: "recheck", text: g => gateText(g.recheck, liveHost(g), "live") },
+      structures["initialize-app-host-services"][0].edits[2],
+    ],
+  }];
+  structures["rspack-catch-up"] = [{
+    kind: "catch-up",
+    pattern: "async\\(\\{signal:(?<signal>" + id + ")\\}\\)=>\\{[\\s\\S]{0,450}?let (?<target>" + id +
+      ")=\\{\\.\\.\\." + id + ",generationTrigger:\"catch_up\"\\}[\\s\\S]{0,240}?return await " + member +
+      "\\(" + rpcCall + ",\\k<signal>\\)",
+    edits: structures["composer-content"][0].edits,
+  }];
+
+  function rspackTarget(source) {
+    if (source.includes(".requestUserMessagePrediction(")) {
+      if (source.includes('generationTrigger:"live"')) return "rspack-live";
+      if (source.includes('generationTrigger:"catch_up"')) return "rspack-catch-up";
+    }
+    return source.includes("cumberbatch-has-accepted-prediction-1") &&
+      source.includes(".appServices.cumberbatch") ? "rspack-availability" : null;
+  }
+
+  function planRspack(factories) {
+    const matched = new Map();
+    const fail = reason => ({ok:false, reason, factories:[]});
+    for (const {key,source} of factories) {
+      const target = rspackTarget(source);
+      if (!target) continue;
+      if (matched.has(target) || !new RegExp("^" + id + "$").test(key) || source.length > 2_000_000 ||
+          !(source.startsWith("function(") || source.startsWith(key + "(")) || /\bimport\s*[.(]/.test(source)) {
+        return fail("ambiguous-" + target);
+      }
+      const result = transform(source, key, target);
+      if (!result.ok) return fail(target + ":" + result.diagnostics.reason);
+      matched.set(target, {key, source: result.patchedSource});
+    }
+    if (matched.size !== 3) return fail("incomplete-prediction-factories");
+    return {ok:true, factories:[...matched.values()]};
+  }
+
   const targets = [
     { name: "app-initial", prefix: "app-initial-", unique: true },
     { name: "composer-content", prefix: "composer-content-", via: ["app-initial-"] },
@@ -220,7 +289,7 @@
   const rewriter = {
     id: "predictions",
     targets,
-    enabled: () => runtime.status().enabled,
+    enabled: () => runtime.relax("local"),
     plan,
   };
 
@@ -565,18 +634,21 @@
   // 返回 undefined 表示交还原调用；返回 Promise 表示由本功能接管。
   function requestPrediction(service, target, callback, signal, isCurrent) {
     const status = runtime.status();
-    if (!status.enabled) return undefined;
+    if (!status.enabled || !status.localApiConfigured) return undefined;
     if (!target || typeof target !== "object") return undefined;
     const officialAllowed = state.officialGate === true && typeof service?.requestUserMessagePrediction === "function";
     // 远端 / SSH / 云端对话：原生门控通过时原样走官方，否则保持“无预测”的原状。
-    if (target.hostId !== "local" || !status.localApiConfigured || status.unsupported) {
+    if (target.hostId !== "local" || status.unsupported) {
       return officialAllowed ? undefined : Promise.resolve(null);
     }
     return (async () => {
       const details = await threadProvider(target.threadId);
+      if (!runtime.relax("local") || runtime.status().provider !== status.provider) return null;
       if (!customProvider(details?.provider)) {
         return officialAllowed ? delegate(service, target, callback) : null;
       }
+      // thread/sample 继承已加载线程的供应商。切换后的旧线程不能向旧供应商继续采样。
+      if (details.provider !== status.provider) return null;
       if (state.preference !== true) {
         diagnostic("sample_skipped", { reason: "preference" });
         return null;
@@ -588,6 +660,8 @@
   }
 
   const api = {
+    rspackTarget,
+    planRspack,
     plan,
     transform,
     rewriter,
@@ -596,16 +670,6 @@
     observePreference,
     remoteConfig,
     request: requestPrediction,
-    recentTurns: async (threadId) => {
-      const result = await request("thread/turns/list", {
-        threadId, sortDirection: "desc", limit: 4, itemsView: "full",
-      });
-      if (Array.isArray(result?.result?.data)) return [...result.result.data].reverse();
-      if (result?.error?.code !== -32601 && result?.error?.code !== -32602) return [];
-      const reply = await request("thread/read", { threadId, includeTurns: true });
-      const thread = reply?.result?.thread;
-      return thread?.id === threadId ? thread.turns.slice(-4) : [];
-    },
     prompt,
     parseSuggestion,
     deadlineMs: sampleDeadlineMs,

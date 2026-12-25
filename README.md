@@ -2,7 +2,7 @@
 
 [下载本分支的 Windows 版本](https://github.com/cinitdev/CodexPlusPlus/releases/latest) · [使用说明、隐私和验证](MAGPIE.md) · [同步和构建](https://github.com/cinitdev/CodexPlusPlus/actions/workflows/magpie-windows.yml)
 
-本分支为本地会话的输入预测单独连接 Magpie。以下内容保留上游项目的原始介绍和下载链接。
+本分支的输入预测跟随 Codex 当前选中的自定义 Responses 供应商，支持两种 requires_openai_auth 布尔值。选中 openai 时保留官方行为。以下内容保留上游项目的原始介绍和下载链接。
 
 <p align="center">
   <img src="docs/images/readme-preview/hero.svg" alt="Codex++ — 让 AI 编程 Agent 更顺手。Codex、Claude Code、Claude Desktop 与 Grok 统一管理。" width="100%">

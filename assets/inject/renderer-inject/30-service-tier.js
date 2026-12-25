@@ -1721,11 +1721,12 @@
         codexAppNativeFastUnlock: codexPlusBackendSettings.codexAppNativeFastUnlock === true,
         nativeFastLocalApiConfigured: codexPlusBackendSettings.nativeFastLocalApiConfigured === true,
       });
-      // 原生输入预测只接收自己的开关和本机 API 布尔投影。
+      // 仅用供应商 ID 核对当前线程，凭据留在 app-server。
       globalThis.window?.__codexPlusNativePredictions?.runtime?.update?.({
         enhancementsEnabled: codexPlusBackendSettings.enhancementsEnabled !== false,
         codexAppNativePredictions: codexPlusBackendSettings.codexAppNativePredictions === true,
         nativePredictionsLocalApiConfigured: codexPlusBackendSettings.nativePredictionsLocalApiConfigured === true,
+        nativePredictionsProviderId: codexPlusBackendSettings.nativePredictionsProviderId,
       });
     } catch (_) {
       return false;

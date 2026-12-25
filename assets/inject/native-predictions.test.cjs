@@ -24,7 +24,7 @@ const urls = {
 };
 const helper = fs.readFileSync(require.resolve("./native-predictions.js"), "utf8");
 const channel = fs.readFileSync(require.resolve("./native-fast-unlock.js"), "utf8");
-const enabled = { enhancementsEnabled: true, codexAppNativePredictions: true, nativePredictionsLocalApiConfigured: true };
+const enabled = { enhancementsEnabled: true, codexAppNativePredictions: true, nativePredictionsLocalApiConfigured: true, nativePredictionsProviderId: "custom-relay" };
 
 function harness({ provider = "custom-relay", respond = true } = {}) {
   const listeners = [];
@@ -151,6 +151,31 @@ async function runGateTests() {
 }
 
 async function runSamplingTests() {
+  for (const provider of ["openai", "OpenAI", "", null]) {
+    const { api, sent } = harness();
+    api.runtime.update({ ...enabled, nativePredictionsProviderId: provider });
+    assert.equal(api.rewriter.enabled(), false);
+    assert.equal(api.request({}, target()), undefined);
+    assert.equal(sent.length, 0);
+  }
+  {
+    const { api, samples } = harness({provider: "old-relay"});
+    api.observePreference(true);
+    assert.equal(await api.request({}, target()), null);
+    assert.equal(samples().length, 0);
+  }
+  {
+    const { api, samples, cancels } = harness();
+    api.observePreference(true);
+    const pending = api.request({}, target());
+    await flush();
+    assert.equal(samples().length, 1);
+    api.runtime.update({...enabled, nativePredictionsProviderId:"another"});
+    assert.equal(await pending, null);
+    assert.equal(cancels().length, 1);
+    assert.equal(api.state.samples.size, 0);
+    assert.equal(api.state.providers.size, 0);
+  }
   // 关闭：完全交还原调用。
   {
     const { api, sent } = harness();
@@ -339,7 +364,7 @@ async function runPatchedCallSiteTests() {
   window.electronBridge.sendMessageFromView = (message) => {
     sent.push(message);
     if (message.request?.method === "thread/read") {
-      queueMicrotask(() => window.__codexPlusNativePredictions.state.pending.get(message.request.id)?.({ result: { thread: { modelProvider: "custom" } } }));
+      queueMicrotask(() => window.__codexPlusNativePredictions.state.pending.get(message.request.id)?.({ result: { thread: { modelProvider: "custom-relay" } } }));
     }
     if (message.request?.method === "thread/sample") respond = (text) => window.__codexPlusNativePredictions.state.pending.get(message.request.id)?.({ result: { text, responseId: "resp_live" } });
     return Promise.resolve();

@@ -78,7 +78,6 @@ pub mod http_client;
 pub mod install;
 pub mod launcher;
 pub mod macos_window;
-pub mod magpie;
 pub mod manager_navigation;
 pub mod managed_mcp;
 pub mod mcp_config;
