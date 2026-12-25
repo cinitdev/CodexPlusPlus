@@ -10,11 +10,11 @@ use sha2::{Digest, Sha256};
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
 
-pub const DEFAULT_REPOSITORY: &str = "BigPizzaV3/CodexPlusPlus";
+pub const DEFAULT_REPOSITORY: &str = "cinitdev/CodexPlusPlus";
 pub const DEFAULT_LATEST_JSON_URL: &str =
-    "https://github.com/BigPizzaV3/CodexPlusPlus/releases/latest/download/latest.json";
+    "https://github.com/cinitdev/CodexPlusPlus/releases/latest/download/latest.json";
 pub const DEFAULT_RELEASES_API_URL: &str =
-    "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus/releases?per_page=15";
+    "https://api.github.com/repos/cinitdev/CodexPlusPlus/releases?per_page=15";
 const CHECKSUMS_ASSET_NAME: &str = "SHA256SUMS.txt";
 const UPDATE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);

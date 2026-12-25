@@ -920,6 +920,14 @@ pub async fn handle_bridge_request(
         // 开放给拓展的模型目录：只给模型列表与每模型元数据（含上下文窗口），去掉来源地址、config 路径。
         "/model-catalog/public" => ctx.runtime.codex_model_catalog().await.map(public_model_catalog_value),
         "/diagnostics/log" => diagnostic_log_value(payload.clone()),
+        // 仅供本机内置预测使用，不加入拓展路由白名单。
+        "/magpie/predict" => match ctx.settings.get_settings().await {
+            Ok(settings) if crate::magpie::enabled(&settings) => {
+                let home = ctx.settings.codex_home_dir();
+                crate::magpie::predict(&home, &payload).await
+            }
+            _ => Ok(json!({"status":"disabled"})),
+        },
         "/llm-proxy" => llm_proxy_value(payload.clone()).await,
         "/ads" => ctx.runtime.ads().await,
         "/script-market/list" => ctx.runtime.script_market_list().await,

@@ -149,10 +149,15 @@
         const original = factory.__codexPlusNativeFastOriginal ?? factory;
         if (typeof original !== "function") return [];
         const source = Function.prototype.toString.call(original);
+        if (features.magpie && source.includes(".requestUserMessagePrediction(")) return [{ key, source }];
         return (features.fast && relevant(source) || features.picker && source.includes("onSelectDefault:") && source.includes("?.modelHostId??")) ? [{ key, source }] : [];
       });
       // 冷启动时入口已经执行，界面分块仍可能在加载；短暂等待，不执行工厂或触发额外请求。
       // 仅在单独准备 picker（未开启 Fast）时才立即放弃缺失的 picker，避免截断 Fast 的冷启动等待。
+      if (features.magpie && attempt + 1 < attempts && !root.__codexPlusMagpie.plan(factories).ok) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        continue;
+      }
       if (features.picker && !features.fast && !planPickerFactory(factories)) return factories;
       const planned = features.fast ? planFactories(factories.filter(factory => relevant(factory.source))) : null;
       if (attempt + 1 >= attempts
@@ -231,12 +236,15 @@
     if (typeof source !== "string" || source.length > 24 * 1024 * 1024
       || !/(?:export const __rspack_esm_id=\d+;)?export const __rspack_esm_ids=\[\d+\];export const __webpack_modules__=\{/.test(source)
       || source.includes("__rspack_esm_runtime") || source.includes("__codexPlusFastFactories")) return failed("unsupported-rspack-chunk");
-    const fast = features.fast ? planFactories(features.picker ? factories.filter(factory => relevant(factory.source)) : factories) : null;
+    const fast = features.fast ? planFactories(features.picker || features.magpie ? factories.filter(factory => relevant(factory.source)) : factories) : null;
     const picker = features.picker ? planPickerFactory(factories) : null;
     const rewriters = {};
+    const magpie = features.magpie ? root.__codexPlusMagpie.plan(factories) : null;
+    if (magpie) rewriters.predictions = magpie.ok ? "magpie" : magpie.reason;
     if (fast) rewriters.fast = fast.ok ? "patched" : fast.diagnostics.reason;
     if (features.picker) rewriters.gatewayPicker = picker ? "patched" : "unsupported-picker";
-    const patched = [...(fast?.ok ? fast.factories : []), ...(picker ? [picker] : [])];
+    const patched = [...(fast?.ok ? fast.factories : []), ...(picker ? [picker] : []), ...(magpie?.ok ? magpie.factories : [])];
+    if (new Set(patched.map(f => f.key)).size !== patched.length) return failed("overlapping-factories");
     if (!patched.length) return { ok: false, modules: [], diagnostics: { reason: fast?.diagnostics.reason ?? "unsupported-picker", rewriters, matches: fast?.diagnostics.matches } };
     // script[src] 不走 import map；入口的静态依赖会走。依赖的原生 runtime 回调在入口启动前
     // 安装模块表代理，所有后续分块（包括重复工厂）仍由原生注册器处理，不改加载器或模块缓存。

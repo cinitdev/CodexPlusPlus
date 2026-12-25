@@ -958,8 +958,11 @@ where
         hooks.start_native_browser_compatibility(&settings).await;
         let home = hooks.codex_home_dir();
         timeline.mark("cleanup_unsupported_config", 10);
-        hooks.cleanup_unsupported_config(&settings)?;
-        crate::relay_config::ensure_windows_sandbox_usable_for_current_user(&home)?;
+        let prediction_only = crate::magpie::enabled(&settings);
+        if !prediction_only {
+            hooks.cleanup_unsupported_config(&settings)?;
+            crate::relay_config::ensure_windows_sandbox_usable_for_current_user(&home)?;
+        }
         if settings.provider_sync_enabled {
             timeline.mark("provider_sync", 15);
             crate::codex_app_state::capture_app_state_snapshot_nonfatal(&home, "launcher.before");
@@ -1041,8 +1044,9 @@ where
                 );
             }
         }
-        let protocol_proxy_enabled = relay_protocol_proxy_enabled(&settings)
-            || remote_control_provider_proxy_enabled(&settings);
+        let protocol_proxy_enabled = !prediction_only
+            && (relay_protocol_proxy_enabled(&settings)
+                || remote_control_provider_proxy_enabled(&settings));
         // issue #2264：重启链路上的模型漂移修复。launcher 不重放完整 apply（那会
         // 覆盖 Codex 在 UI 选择后回写的 live 值），只在 live config 的 model 仍是
         // 工具写入的隐式默认且有未归档目标任务时，对齐到目标任务模型。

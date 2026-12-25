@@ -596,6 +596,16 @@
     observePreference,
     remoteConfig,
     request: requestPrediction,
+    recentTurns: async (threadId) => {
+      const result = await request("thread/turns/list", {
+        threadId, sortDirection: "desc", limit: 4, itemsView: "full",
+      });
+      if (Array.isArray(result?.result?.data)) return [...result.result.data].reverse();
+      if (result?.error?.code !== -32601 && result?.error?.code !== -32602) return [];
+      const reply = await request("thread/read", { threadId, includeTurns: true });
+      const thread = reply?.result?.thread;
+      return thread?.id === threadId ? thread.turns.slice(-4) : [];
+    },
     prompt,
     parseSuggestion,
     deadlineMs: sampleDeadlineMs,

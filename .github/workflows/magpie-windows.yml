@@ -96,7 +96,7 @@ jobs:
           set -euo pipefail
           node scripts/magpie-release.mjs version
           node scripts/release-meta.mjs check "$VERSION"
-          node --test assets/inject/magpie.test.cjs
+          node --test assets/inject/magpie.test.cjs assets/inject/native-fast*.test.cjs assets/inject/native-predictions.test.cjs
       - run: npm ci --prefix apps/codex-plus-manager
       - run: npm run vite:build --prefix apps/codex-plus-manager
       - run: node scripts/prepare-sherpa-cache.mjs

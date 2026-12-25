@@ -811,7 +811,11 @@
       return { ok: false, modules: [], diagnostics: { reason: "unsupported-document-url", rewriters: {} } };
     }
     const active = activeRewriters();
-    const features = { fast: runtime.status().enabled, picker: root.__codexPlusGatewayPickerPatchRequested === true };
+    const features = {
+      fast: runtime.status().enabled,
+      picker: root.__codexPlusGatewayPickerPatchRequested === true,
+      magpie: active.some(item => item.id === "predictions") && !!root.__codexPlusMagpie,
+    };
     if (!active.length && !features.picker) return { ok: false, modules: [], diagnostics: { reason: "disabled", rewriters: {} } };
     // Rspack 的 runtime 排在所有入口脚本最后：26.1111 起入口从 4 个变成 5 个（#3103），
     // 26.1215 起增至 24 个（#3908）。上限只防异常页面，超限时保留头部与尾部入口避免截断 runtime。
@@ -830,7 +834,7 @@
       ? matchedEntries
       : [...matchedEntries.slice(0, 16), ...matchedEntries.slice(-(maxEntries - 16))];
     const rspack = root.__codexPlusNativeFastRspack;
-    if ((features.fast || features.picker) && rspack) {
+    if ((features.fast || features.picker || features.magpie) && rspack) {
       const candidates = [];
       for (const url of entries.filter(url => /\/\d+\.[a-f\d]+\.js$/.test(url))) {
         let source;
@@ -846,7 +850,7 @@
           if (!chunkUrl) return { ok: false, modules: [], diagnostics: { reason: "unsupported-rspack-register", rewriters: { fast: "unsupported-rspack-register" } } };
           const chunk = await (options.fetchText ?? defaultFetchText)(chunkUrl);
           const prepared = rspack.prepare(chunk, chunkUrl, factories, rewriteModuleBase, entryModuleSource, features);
-          for (const rewriter of active.filter(item => item.id !== "fast")) prepared.diagnostics.rewriters[rewriter.id] = "unsupported-rspack";
+          for (const rewriter of active.filter(item => item.id !== "fast")) prepared.diagnostics.rewriters[rewriter.id] ??= "unsupported-rspack";
           return prepared;
         } catch {
           return { ok: false, modules: [], diagnostics: { reason: "rspack-modules-unavailable", rewriters: { fast: "rspack-modules-unavailable" } } };
