@@ -103,7 +103,7 @@ jobs:
       - run: cargo build --release --locked -p codex-plus-manager --bin codex-plus-plus
       - name: Verify Rust adapter
         if: ${{ !inputs.warm }}
-        run: cargo test --release --locked -p codex-plus-core --lib magpie::
+        run: 'cargo test --release --locked -p codex-plus-core --lib magpie::'
       - name: Package x64 installer and portable zip
         if: ${{ !inputs.warm }}
         shell: pwsh
