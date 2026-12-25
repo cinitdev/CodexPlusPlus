@@ -21,4 +21,6 @@
 
 - 用 Node 24 执行 `node --test assets/inject/native-predictions.test.cjs`。可运行 `node scripts/magpie-assets.cjs "完整的 webview.asar 路径"` 在本地离线检查桌面资源兼容性，不需要上传资源。
 - 在本分支使用“检查更新”。自动检查与自动下载沿用已有偏好。仅信任本 fork 发布的包和校验值。
-- GitHub Actions 每天按 UTC 01:17、13:17 尝试合并上游 main，遇到冲突停止，不强推。保留 fork 的工作流文件。main 推送或手动运行也可构建。托管机使用 3.0.运行序号 生成独立版本。只有 Windows 构建及测试都通过才发布最新版，源码中的上游版本号保持原样。
+- GitHub Actions 每天按 UTC 01:17、13:17 检查上游 main。手动运行 Magpie Windows 时勾选 Merge upstream first 可立即同步。没有新提交时定时任务跳过构建。
+- 同步只自动处理可重新生成的注入脚本、共享展示代码和清单行数。双方修改清单结构且不一致、出现业务代码冲突、预测改动缺失或更新地址变化时停止。保留 fork 工作流。
+- 候选合并提交通过 Git bundle 交给 Windows 托管机测试和编译。只有验证通过、安装包校验无误且远端 main 仍在起点时，才普通推送该提交并发布 3.0.运行序号。失败后可重新运行整个工作流，不强推。

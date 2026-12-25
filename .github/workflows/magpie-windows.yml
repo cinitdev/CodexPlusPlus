@@ -24,8 +24,6 @@ jobs:
   prepare:
     if: github.repository == 'cinitdev/CodexPlusPlus' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
       commit: ${{ steps.head.outputs.commit }}
       version: ${{ steps.head.outputs.version }}
@@ -33,6 +31,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check conflict policy and fork update feeds
+        run: node --test scripts/magpie-sync.test.mjs
       - name: Merge without overwriting fork changes
         if: github.event_name == 'schedule' || inputs.sync
         id: sync
@@ -46,14 +50,41 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git merge --no-commit --no-ff FETCH_HEAD
-          # Keep this fork's Actions policy. An unresolved merge above fails the job.
+          base=$(git merge-base HEAD FETCH_HEAD)
+          # Capture the fork's functional changes before merging. Generated output
+          # is verified separately against the reconciled source fragments.
+          git diff --no-renames --unified=1 "$base" HEAD -- \
+            crates/codex-plus-core/src/{native_fast,native_predictions,launcher,routes,update}.rs \
+            crates/codex-plus-core/src/bridge/native_fast.rs \
+            assets/inject/native-{predictions,fast-rspack,fast-unlock}.js \
+            assets/inject/renderer-inject/{30-service-tier,40-backend-settings}.js \
+            > "$RUNNER_TEMP/fork.patch"
+          test -s "$RUNNER_TEMP/fork.patch"
+          node scripts/assemble-renderer-inject.mjs --check
+          if ! git merge --no-commit --no-ff FETCH_HEAD; then
+            git rev-parse --verify MERGE_HEAD
+            test -n "$(git ls-files -u)"
+          fi
+          # Refuse any source conflict before regenerating the three known outputs.
+          git diff --quiet HEAD -- scripts/magpie-{sync,sync.test,release}.mjs
+          node scripts/magpie-sync.mjs reconcile
           git restore --source=HEAD --staged --worktree -- .github/workflows
+          git apply --cached --reverse --check "$RUNNER_TEMP/fork.patch"
           git diff --cached --check
           git commit -m "Merge upstream main into Magpie fork"
+          git bundle create "$RUNNER_TEMP/candidate.bundle" HEAD "^$GITHUB_SHA"
+          git bundle verify "$RUNNER_TEMP/candidate.bundle"
+      - uses: actions/upload-artifact@v4
+        if: steps.sync.outcome == 'success' && steps.sync.outputs.unchanged != 'true'
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate.bundle
+          retention-days: 2
+          if-no-files-found: error
       - name: Verify fork integration markers before pushing
         if: ${{ !inputs.warm }}
         run: |
+          node scripts/magpie-sync.mjs check
           git grep -q 'cinitdev/CodexPlusPlus/releases/latest' -- crates/codex-plus-core/src/update.rs
           git grep -q 'custom_responses_provider' -- crates/codex-plus-core/src/native_predictions.rs
           git grep -q 'planRspack' -- assets/inject/native-fast-rspack.js
@@ -62,9 +93,6 @@ jobs:
         if: github.event_name != 'schedule' || steps.sync.outputs.unchanged != 'true'
         run: |
           set -euo pipefail
-          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
-            git push origin HEAD:refs/heads/main
-          fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=3.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
 
@@ -80,8 +108,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.commit != github.sha
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - name: Build the exact unpushed merge
+        shell: bash
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ "$COMMIT" != "$GITHUB_SHA" ]; then
+            git fetch --no-tags "$RUNNER_TEMP/candidate.bundle" HEAD
+            test "$(git rev-parse FETCH_HEAD)" = "$COMMIT"
+            git checkout --detach "$COMMIT"
+          fi
+          test "$(git rev-parse HEAD)" = "$COMMIT"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -97,6 +142,7 @@ jobs:
           set -euo pipefail
           node scripts/magpie-release.mjs version
           node scripts/release-meta.mjs check "$VERSION"
+          node --test scripts/magpie-sync.test.mjs
           node scripts/assemble-renderer-inject.mjs --check
           node --test assets/inject/native-fast*.test.cjs assets/inject/native-predictions.test.cjs
       - run: npm ci --prefix apps/codex-plus-manager
@@ -130,7 +176,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.warm }}
         with:
-          name: magpie-windows-x64
+          name: magpie-windows-x64-${{ github.run_attempt }}
           if-no-files-found: error
           path: |
             dist/windows/*.zip
@@ -145,9 +191,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.commit != github.sha
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
       - uses: actions/download-artifact@v4
         with:
-          name: magpie-windows-x64
+          name: magpie-windows-x64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packages
       - name: Publish only after validation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,8 +211,24 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/packages"
           sha256sum -c SHA256SUMS.txt
+          jq -e --arg v "$VERSION" --arg base "https://github.com/$GH_REPO/releases/" '
+            .version == $v and .url == ($base+"tag/v"+$v) and
+            (.assets | length == 3) and
+            all(.assets[]; .url == ($base+"download/v"+$v+"/"+.name))
+          ' latest.json
+          cd "$GITHUB_WORKSPACE"
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if [ "$COMMIT" != "$GITHUB_SHA" ]; then
+            git fetch --no-tags "$RUNNER_TEMP/candidate.bundle" HEAD
+            test "$(git rev-parse FETCH_HEAD)" = "$COMMIT"
+            test "$(git rev-parse "$COMMIT^1")" = "$GITHUB_SHA"
+            git diff --exit-code "$GITHUB_SHA" "$COMMIT" -- .github/workflows
+            git push origin "$COMMIT:refs/heads/main"
+          fi
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$COMMIT"
+          cd "$RUNNER_TEMP/packages"
           gh release create "v$VERSION" --target "$COMMIT" --title "Codex++ Magpie $VERSION · Windows x64" \
             --notes "Windows x64 · AGPL-3.0-only · Source https://github.com/$GH_REPO/tree/$COMMIT · Local predictions follow the selected custom Responses provider through thread/sample. OpenAI stays native." \
             --latest ./*.zip ./*-setup.exe SHA256SUMS.txt latest.json
