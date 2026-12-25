@@ -1512,6 +1512,7 @@
     "全平台": "All platforms",
     "全部填入": "Fill all",
     "全部展开": "Expand all",
+    "全部恢复默认": "Reset All to Default",
     "全部折叠": "Collapse all",
     "全部阶段": "All stages",
     "全部风险": "All risks",
@@ -2208,8 +2209,10 @@
     "恢复全部侧栏项目": "Restore all sidebar items",
     "恢复内置主题": "Restore built-in theme",
     "恢复内置主题中…": "Restoring built-in theme…",
+    "恢复内置插件套件": "Restore Bundled Plugin Suite Defaults",
     "恢复历史会话预热": "Resume Session Warmup",
     "恢复后自动继续": "Auto-continue when recovered",
+    "恢复界面与导航增强": "Restore UI & Navigation Defaults",
     "恢复记录保存中断。": "Saving recovery log was interrupted.",
     "恢复记录保存失败。": "Failed to save recovery log.",
     "恢复默认": "Restore defaults",
@@ -2269,6 +2272,7 @@
     "把喜欢的画面变成可交互的 Codex 工作台。": "Turn your favorite scenes into an interactive Codex workspace.",
     "把工具执行推迟到批次末尾统一调度。": "Defer tool execution and schedule calls together at the end of a batch.",
     "把成员模型合并到 Codex 列表，选择模型后固定发送到对应供应商。": "Merge member models into Codex and bind each selected model to its provider.",
+    "把所有 Statsig 开关恢复默认？": "Reset all Statsig flags to default?",
     "把插件分享给他人（plugin/share/*）。": "Share Plugins with others (plugin/share/*).",
     "把模型目录随上下文一起下发，模型按目录选型。": "Include the model catalog in context so the model can pick from available models.",
     "把留言板以 MCP 工具的形式暴露给代理。": "Expose the agent message board as MCP tools.",
@@ -2408,6 +2412,7 @@
     "故障转移": "Failover",
     "整个会话固定": "Whole conversation",
     "整个会话固定（重启保留）": "Keep across restarts",
+    "整个会话固定（长期保留）": "Whole session (long-term, persists across restarts)",
     "整理文件": "Prepare files",
     "文件不存在": "File not found",
     "文件内容无需修改": "No file content changes needed",
@@ -3359,6 +3364,7 @@
     "重启 Codex 失败": "Failed to restart Codex",
     "重启 Codex 应用登录选择": "Restart Codex to apply sign-in selection",
     "重启后仍优先使用同一成员。上次回答后 24 小时过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "Prefer the same member after a restart. Expires 24 hours after the last answer. Temporary failover lasts up to 10 minutes. The local record contains a hashed session ID, group and member details, and no keys.",
+    "重启后仍优先使用同一成员。上次回答后 30 天过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "Prefer the same member after a restart. Expires 30 days after the last answer. Temporary failover lasts up to 10 minutes. The local record contains a hashed session ID, group and member details, and no keys.",
     "重命名": "Rename",
     "重命名主题": "Rename theme",
     "重录": "Record again",
@@ -3979,6 +3985,8 @@
     [/^features\.(.+) 已写入，但当前版本不接受这个开关（仍为开）。$/, "features.$1 was written, but the current version does not accept this flag (still on)."],
     [/^features\.(.+) 已写入，但当前版本不接受这个开关（仍为关）。$/, "features.$1 was written, but the current version does not accept this flag (still off)."],
     [/^features\.(.+?) 已写入，但当前版本不接受这个开关（仍为(.+)）。$/, "features.$1 was written, but the current version does not accept this flag (still $2)."],
+    [/^已把 (\d+) 项开关恢复为跟随默认，点「重新加载 Codex 页面」后完整生效。$/, "Restored $1 flag(s) to default. Click \"Reload Codex Page\" for full effect."],
+    [/^会清除 (\d+) 项手动选择，包括两个解锁按钮打开的项和你逐项改过的项。总开关保持不变。$/, "This clears $1 manual choice(s), including flags enabled by the two unlock buttons and those you changed one by one. The master toggle stays as is."],
     [/^已开启 (\d+) 项开关并打开总开关，点「重新加载 Codex 页面」后完整生效。$/, "Enabled $1 flag(s) and turned on the master toggle. Click \"Reload Codex Page\" for full effect."],
     [/^已保存「(.+?)」：(.+)。点「重新加载 Codex 页面」后生效。$/, "Saved \"$1\": $2. Click \"Reload Codex Page\" to take effect."],
     [/^已保存「(.+)」。总开关还关着，打开后才生效。$/, "Saved \"$1\". The master toggle is still off; turn it on to take effect."],
@@ -4959,6 +4967,7 @@
     "全平台": "全平臺",
     "全部填入": "全部填入",
     "全部展开": "全部展開",
+    "全部恢复默认": "全部恢復預設",
     "全部折叠": "全部摺疊",
     "全部阶段": "全部階段",
     "全部风险": "全部風險",
@@ -5751,8 +5760,10 @@
     "恢复全部侧栏项目": "恢復全部側欄專案",
     "恢复内置主题": "恢復內建主題",
     "恢复内置主题中…": "恢復內建主題中…",
+    "恢复内置插件套件": "恢復內建外掛套件",
     "恢复历史会话预热": "恢復歷史會話預熱",
     "恢复后自动继续": "恢復後自動繼續",
+    "恢复界面与导航增强": "恢復介面與導航增強",
     "恢复记录保存中断。": "恢復記錄儲存中斷。",
     "恢复记录保存失败。": "恢復記錄儲存失敗。",
     "恢复默认": "恢復預設",
@@ -5818,6 +5829,7 @@
     "把喜欢的画面变成可交互的 Codex 工作台。": "把喜歡的畫面變成可互動的 Codex 工作臺。",
     "把工具执行推迟到批次末尾统一调度。": "把工具執行推遲到批次末尾統一排程。",
     "把成员模型合并到 Codex 列表，选择模型后固定发送到对应供应商。": "把成員模型合併到 Codex 列表，選擇模型後固定傳送到對應供應商。",
+    "把所有 Statsig 开关恢复默认？": "把所有 Statsig 開關恢復預設？",
     "把插件分享给他人（plugin/share/*）。": "把外掛分享給他人（plugin/share/*）。",
     "把模型目录随上下文一起下发，模型按目录选型。": "把模型目錄隨上下文一起下發，模型按目錄選型。",
     "把留言板以 MCP 工具的形式暴露给代理。": "把留言板以 MCP 工具的形式暴露給代理。",
@@ -5978,6 +5990,7 @@
     "故障转移": "故障轉移",
     "整个会话固定": "整個會話固定",
     "整个会话固定（重启保留）": "整個工作階段固定（重啟保留）",
+    "整个会话固定（长期保留）": "整個工作階段固定（長期保留）",
     "整理文件": "整理檔案",
     "文件不存在": "檔案不存在",
     "文件内容无需修改": "檔案內容無需修改",
@@ -7102,6 +7115,7 @@
     "重启 Codex 失败": "重啟 Codex 失敗",
     "重启 Codex 应用登录选择": "重啟 Codex 應用登入選擇",
     "重启后仍优先使用同一成员。上次回答后 24 小时过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "重啟後仍優先使用同一成員。上次回答後 24 小時過期，臨時替代最多 10 分鐘。僅在本機儲存工作階段摘要識別碼、群組和成員資訊，不儲存金鑰。",
+    "重启后仍优先使用同一成员。上次回答后 30 天过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "重啟後仍優先使用同一成員。上次回答後 30 天過期，臨時替代最多 10 分鐘。僅在本機儲存工作階段摘要識別碼、群組和成員資訊，不儲存金鑰。",
     "重命名": "重新命名",
     "重命名主题": "重新命名主題",
     "重复注入后没有重载用户脚本：{0} 没有登记清理函数（或登记的是异步清理函数），重载会刷新整个页面；用户脚本留在上一代内核上，重启 Codex 后恢复": "重複注入後沒有過載使用者指令碼：{0} 沒有登記清理函式（或登記的是非同步清理函式），過載會重新整理整個頁面；使用者指令碼留在上一代核心上，重啟 Codex 後恢復",
@@ -7380,6 +7394,7 @@
     "仓库名": "倉庫名",
     "价格（每百万 token）：输入 ${0} · 输出 ${1}（models.dev）": "價格（每百萬 token）：輸入 ${0} · 輸出 ${1}（models.dev）",
     "任务完成、出错或等待审批时，向选定的群发送状态和会话短编号。启用局域网访问后，可从通知打开会话处理审批。{0}": "任務完成、出錯或等待審批時，向選定的群傳送狀態和會話短編號。啟用區域網存取後，可從通知開啟會話處理審批。{0}",
+    "会清除 {0} 项手动选择，包括两个解锁按钮打开的项和你逐项改过的项。总开关保持不变。": "會清除 {0} 項手動選擇，包括兩個解鎖按鈕開啟的項和你逐項改過的項。總開關保持不變。",
     "会话 {0}": "會話 {0}",
     "会话服务没有方法 {0}": "會話服務沒有方法 {0}",
     "余额 {0}": "餘額 {0}",
@@ -7465,6 +7480,7 @@
     "已导入 Skills：{0}": "已匯入 Skills：{0}",
     "已将「{0}」恢复默认。": "已將「{0}」恢復預設。",
     "已开启 {0} 项开关并打开总开关，点「重新加载 Codex 页面」后完整生效。": "已開啟 {0} 項開關並開啟總開關，點「重新載入 Codex 頁面」後完整生效。",
+    "已把 {0} 项开关恢复为跟随默认，点「重新加载 Codex 页面」后完整生效。": "已把 {0} 項開關恢復為跟隨預設，點「重新載入 Codex 頁面」後完整生效。",
     "已接入 Codex · {0} 个工具": "已接入 Codex · {0} 個工具",
     "已更新「{0}」（已同步到 Codex 窗口）。": "已更新「{0}」（已同步到 Codex 視窗）。",
     "已添加「{0}」。": "已新增「{0}」。",
@@ -10045,6 +10061,10 @@ function buildExtensionShareMarkdown({ name, repo, description, version }, engli
         background: transparent !important;
       }
       html[data-codex-plus-page-open] [data-app-shell-active-page="true"] {
+        visibility: hidden !important;
+      }
+      /* 旧外壳会把外层标题栏提层。功能页打开期间单独隐藏其中的会话标题和操作。 */
+      html[data-codex-plus-page-open] [data-app-shell-titlebar] [data-app-shell-main-titlebar] {
         visibility: hidden !important;
       }
       /* 新外壳把标题栏也放在活动页内。只露出原生导航，避免同时露出被覆盖的会话标题和操作。 */
@@ -18070,7 +18090,7 @@ function buildExtensionShareMarkdown({ name, repo, description, version }, engli
     };
     // 这一页自己的分组：右边只显示选中的一组（页面整块重画后，MutationObserver 在绘制前补回 data-active），
     // 选中的组记在同一个 localStorage 键里。
-    const section = sectionNav ? { entry: codexPlusActiveEntry(), nav: sectionNav, active: codexPlusSectionNavActive(sectionNav) } : null;
+    const section = sectionNav ? { entry: codexPlusActiveEntry(), nav: sectionNav, active: codexPlusSectionNavActive(sectionNav), collapsed: false } : null;
     codexPlusEmbeddedSection = section;
     const syncSection = () => {
       if (section && pageBody) {
@@ -18110,6 +18130,13 @@ function buildExtensionShareMarkdown({ name, repo, description, version }, engli
         return;
       }
       const link = button.getAttribute("data-codex-plus-page-link");
+      // 点的就是开着的这一页：收起 / 展开它下面的分组，右边的内容不动（#3957）。
+      if (section && link === section.entry) {
+        section.collapsed = !section.collapsed;
+        render();
+        nav.querySelector(`[data-codex-plus-page-link="${section.entry}"]`)?.focus?.({ preventScroll: true });
+        return;
+      }
       if (link) return openCodexPlusFoldedPage(link);
       const group = button.getAttribute("data-codex-plus-settings-nav");
       if (!group) return;
@@ -18450,23 +18477,25 @@ function buildExtensionShareMarkdown({ name, repo, description, version }, engli
   }
 
   /**
-   * 开着的那一页自己的分组（远程控制、微信连接，installCodexPlusEmbeddedNav 设置）：{ entry, nav, active }。
-   * 分组挂在左栏那一项下面，右边只显示选中的一组。
+   * 开着的那一页自己的分组（远程控制、微信连接，installCodexPlusEmbeddedNav 设置）：{ entry, nav, active, collapsed }。
+   * 分组挂在左栏那一项下面，右边只显示选中的一组；再点那一项收起分组，重新打开页面时恢复展开。
    */
   let codexPlusEmbeddedSection = null;
 
   /**
    * 左栏最上面的「页面」一节：收进 Codex++ 入口的页面，点一项打开那一页。
    * 设置页和图标栏悬浮卡片共用；当前开着的那一页标成选中（设置页本身开着时一项都不选）。
-   * 开着的那一页有自己的分组时，分组缩进列在它下面，选中的是分组，页面那一项不再整行高亮。
+   * 开着的那一页有自己的分组时，分组缩进列在它下面，选中的是分组，页面那一项不再整行高亮；
+   * 分组收起后看不到选中项，改回页面那一项高亮。
    */
   function codexPlusFoldedPagesNavHtml() {
     const current = codexPlusActiveEntry();
     return `
       <div class="codex-plus-page-nav-section-title" role="presentation">页面</div>${codexPlusFoldedPages().map((page) => {
       const section = page.entry === current && codexPlusEmbeddedSection?.entry === page.entry ? codexPlusEmbeddedSection : null;
-      const on = page.entry === current && !section;
-      const children = section
+      const expanded = Boolean(section) && !section.collapsed;
+      const on = page.entry === current && !expanded;
+      const children = expanded
         ? `
       <div class="codex-plus-page-nav-children" role="group" aria-label="${escapeHtml(page.label)}分组">${section.nav.groups.map((group) => {
           const active = group.id === section.active;
@@ -18474,7 +18503,7 @@ function buildExtensionShareMarkdown({ name, repo, description, version }, engli
         }).join("")}</div>`
         : "";
       return `
-      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-page-link="${escapeHtml(page.entry)}" data-active="${String(on)}"${on ? ' aria-current="page"' : ""}${section ? ' data-expanded="true"' : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${page.icon}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(page.label)}${page.tagHtml || ""}</span></button>${children}`;
+      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-page-link="${escapeHtml(page.entry)}" data-active="${String(on)}"${on ? ' aria-current="page"' : ""}${section ? ` data-expanded="${expanded}" aria-expanded="${expanded}"` : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${page.icon}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(page.label)}${page.tagHtml || ""}</span></button>${children}`;
     }).join("")}`;
   }
 
@@ -25238,6 +25267,8 @@ ${count + 1}`;
   }
   function groupStickyLabel(sticky) {
     switch (sticky) {
+      case "sessionPersistentLong":
+        return "整个会话固定（长期保留）";
       case "sessionPersistent":
         return "整个会话固定（重启保留）";
       case "session":
@@ -25250,6 +25281,8 @@ ${count + 1}`;
   }
   function groupStickyDescription(sticky) {
     switch (sticky) {
+      case "sessionPersistentLong":
+        return "重启后仍优先使用同一成员。上次回答后 30 天过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。";
       case "sessionPersistent":
         return "重启后仍优先使用同一成员。上次回答后 24 小时过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。";
       case "session":
@@ -56062,10 +56095,12 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
   const codexPlusStatsigLabPresets = {
     ui: {
       label: "解锁界面与导航增强",
+      undoLabel: "恢复界面与导航增强",
       gates: ["2631421850", "1485025891", "505458", "183803860", "2635985366"],
     },
     bundled: {
       label: "一键解锁内置插件套件",
+      undoLabel: "恢复内置插件套件",
       gates: [
         "1506311413",
         "2791276931",
@@ -56091,6 +56126,21 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     for (const rawId of gateIds || []) {
       const id = String(rawId || "").trim();
       if (/^\d{1,12}$/.test(id)) next[id] = "on";
+    }
+    return next;
+  }
+
+  /** 一批开关是否都已强制打开（预设按钮据此在「解锁」和「恢复」之间切换）。 */
+  function codexPlusFeatureLabGateIdsAllOn(overrides, gateIds) {
+    const ids = (gateIds || []).map((id) => String(id));
+    return ids.length > 0 && ids.every((id) => overrides?.[id] === "on");
+  }
+
+  /** 把一批被强制打开的开关恢复成「跟随默认」，返回新的覆盖表。手动选的「强制关闭 / 不覆盖」保留。不改入参。 */
+  function codexPlusFeatureLabRemoveGateIdsOn(overrides, gateIds) {
+    const next = codexPlusFeatureLabMergeGateIdsOn(overrides, []);
+    for (const id of gateIds || []) {
+      if (next[String(id)] === "on") delete next[String(id)];
     }
     return next;
   }
@@ -57121,6 +57171,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       <div class="cpl-toolbar">
         <button type="button" class="cpl-preset-ui">${codexPlusStatsigLabPresets.ui.label}</button>
         <button type="button" class="cpl-preset-bundled">${codexPlusStatsigLabPresets.bundled.label}</button>
+        <button type="button" class="cpl-reset-all">全部恢复默认</button>
         <button type="button" class="cpl-page-reload">重新加载 Codex 页面</button>
       </div>
       <div class="cpl-status" role="status"></div>
@@ -57146,6 +57197,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     const masterDesc = root.querySelector(".cpl-master-desc");
     const presetUiBtn = root.querySelector(".cpl-preset-ui");
     const presetBundledBtn = root.querySelector(".cpl-preset-bundled");
+    const resetAllBtn = root.querySelector(".cpl-reset-all");
     const status = root.querySelector(".cpl-status");
     const gateSearch = root.querySelector(".cpl-gate-search");
     const riskMenuSlot = root.querySelector(".cpl-risk-menu-slot");
@@ -57197,6 +57249,20 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       masterDesc.textContent = on
         ? "已打开：下面的覆盖在页面重新加载后生效。"
         : "已关闭：下面的选择会保存，但打开总开关前都不生效（原值照常显示）。";
+    };
+
+    /** 预设已全部打开时按钮变成「恢复：…」，再点一次撤回；没有逐项覆盖时「全部恢复默认」不可点（#3957）。 */
+    const drawPresets = () => {
+      const overrides = userOverrides();
+      for (const [button, preset] of [
+        [presetUiBtn, codexPlusStatsigLabPresets.ui],
+        [presetBundledBtn, codexPlusStatsigLabPresets.bundled],
+      ]) {
+        const applied = codexPlusFeatureLabGateIdsAllOn(overrides, preset.gates);
+        button.textContent = applied ? preset.undoLabel : preset.label;
+        button.setAttribute("aria-pressed", applied ? "true" : "false");
+      }
+      resetAllBtn.disabled = Object.keys(overrides).length === 0;
     };
 
     const buildRow = ({ id, title, description, note, risk, defaultLabel, native, extra }) => {
@@ -57306,11 +57372,33 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
 
     const drawAll = () => {
       drawMaster();
+      drawPresets();
       drawKnown();
       drawUnknown();
     };
 
+    /** 保存恢复后的覆盖表。总开关不动：它可能还管着用户自己选的其他项。 */
+    const restoreOverrides = async (nextOverrides, button) => {
+      const count = Object.keys(userOverrides()).length - Object.keys(nextOverrides).length;
+      button.disabled = true;
+      setStatus("正在保存…");
+      try {
+        await codexPlusStatsigLabSave("codexAppStatsigGateOverrides", nextOverrides);
+        if (typeof codexPlusStatsigOverridesTick === "function") codexPlusStatsigOverridesTick();
+        setStatus(`已把 ${count} 项开关恢复为跟随默认，点「重新加载 Codex 页面」后完整生效。`, "ok");
+      } catch (error) {
+        setStatus(`保存失败：${error?.message || error}`, "error");
+      } finally {
+        button.disabled = false;
+        drawAll();
+      }
+    };
+
     const applyPreset = async (preset, button) => {
+      if (codexPlusFeatureLabGateIdsAllOn(userOverrides(), preset.gates)) {
+        await restoreOverrides(codexPlusFeatureLabRemoveGateIdsOn(userOverrides(), preset.gates), button);
+        return;
+      }
       button.disabled = true;
       setStatus(`正在应用「${preset.label}」…`);
       try {
@@ -57379,6 +57467,16 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
 
     presetUiBtn.addEventListener("click", () => void applyPreset(codexPlusStatsigLabPresets.ui, presetUiBtn));
     presetBundledBtn.addEventListener("click", () => void applyPreset(codexPlusStatsigLabPresets.bundled, presetBundledBtn));
+    resetAllBtn.addEventListener("click", async () => {
+      const count = Object.keys(userOverrides()).length;
+      if (!count) return;
+      const answer = await ctx.ask({
+        title: "把所有 Statsig 开关恢复默认？",
+        message: `会清除 ${count} 项手动选择，包括两个解锁按钮打开的项和你逐项改过的项。总开关保持不变。`,
+        options: [{ value: "reset", label: "全部恢复默认" }],
+      });
+      if (answer?.value === "reset") await restoreOverrides({}, resetAllBtn);
+    });
 
     let searchTimer = null;
     gateSearch.addEventListener("input", () => {

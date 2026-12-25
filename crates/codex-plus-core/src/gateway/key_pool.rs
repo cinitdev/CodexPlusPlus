@@ -35,6 +35,11 @@ const QUOTA_MAX_COOLDOWN: Duration = Duration::from_secs(31 * 24 * 60 * 60);
 const OFFICIAL_AUTH_COOLDOWN: Duration = Duration::from_secs(60);
 /// 关闭「认证失败时自动停用 Key」（#3386）后，401/403 改为短冷却，落在 COOLING_WAIT_LIMIT 内可自动恢复。
 const AUTH_FAILURE_COOLDOWN: Duration = Duration::from_secs(10);
+/// 上游「并发上限」类 429（#3963）：不是额度耗尽，也不是频率限流，别的请求一结束就恢复，
+/// 所以只短冷却，不按普通限流 5 秒起步指数退避。上游明确给了 `Retry-After` 就照办，但压在上限内。
+/// 没有别的候选可换时，由协议代理原地等一等再发，见 `ConcurrencyLimitWait`。
+const CONCURRENCY_LIMIT_COOLDOWN: Duration = Duration::from_secs(1);
+const CONCURRENCY_LIMIT_RETRY_AFTER_MAX: Duration = Duration::from_secs(20);
 /// 连续多少次 5xx/连接失败后熔断供应商，以及熔断时长。
 const BREAKER_THRESHOLD: u32 = 3;
 const BREAKER_OPEN: Duration = Duration::from_secs(60);
@@ -134,6 +139,28 @@ pub(crate) fn has_quota_hint(text_lower: &str) -> bool {
     QUOTA_HINTS.iter().any(|hint| text_lower.contains(hint))
 }
 
+/// 明确指向「同时进行的请求太多」的错误关键词（输入须已转小写）。只收各家上游的固定写法，
+/// 不用单独的 `concurrency` / `concurrent`，避免把普通频率限流的说明文字也算进来。
+const CONCURRENCY_HINTS: &[&str] = &[
+    "concurrency_limit_exceeded",
+    "concurrency limit exceeded",
+    "concurrent request limit",
+    "too many concurrent requests",
+    "max organization concurrency",
+    "并发数过高",
+    "并发请求数过高",
+    "超出并发限制",
+];
+
+/// 这次 429 是不是「并发上限」，而不是频率限流或额度耗尽（#3963）。
+pub(crate) fn is_concurrency_limited(status: u16, body: &[u8]) -> bool {
+    if status != 429 {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&body[..body.len().min(16 * 1024)]).to_ascii_lowercase();
+    !has_quota_hint(&text) && CONCURRENCY_HINTS.iter().any(|hint| text.contains(hint))
+}
+
 /// 按状态码、响应头和错误体给失败分类。
 pub fn classify_failure(
     status: u16,
@@ -155,6 +182,13 @@ pub fn classify_failure(
             reset_after: reset_after_from_body(&text)
                 .or_else(|| retry_after(headers))
                 .map(|wait| wait.min(QUOTA_MAX_COOLDOWN)),
+        },
+        429 if CONCURRENCY_HINTS.iter().any(|hint| text.contains(hint)) => FailureClass::RateLimited {
+            retry_after: Some(
+                retry_after(headers)
+                    .map(|wait| wait.min(CONCURRENCY_LIMIT_RETRY_AFTER_MAX))
+                    .unwrap_or(CONCURRENCY_LIMIT_COOLDOWN),
+            ),
         },
         429 => FailureClass::RateLimited {
             retry_after: retry_after(headers)
@@ -2159,6 +2193,35 @@ mod tests {
                 "超大重置头值应按未提供处理: {value}"
             );
         }
+    }
+
+    /// 并发上限类 429（#3963）：短冷却，不按普通限流的 5 秒起步指数退避；
+    /// 上游给了 Retry-After 就照办，但压在并发冷却上限内。额度耗尽类 429 不受影响。
+    #[test]
+    fn concurrency_limit_exceeded_gets_short_cooldown() {
+        let body = br#"{"error":{"message":"You exceeded your concurrent request limit for this model","type":"rate_limit_error","code":"concurrency_limit_exceeded"}}"#;
+        assert_eq!(
+            classify_failure(429, &headers(&[]), body),
+            FailureClass::RateLimited { retry_after: Some(Duration::from_secs(1)) }
+        );
+        assert_eq!(
+            classify_failure(429, &headers(&[("retry-after", "60")]), body),
+            FailureClass::RateLimited { retry_after: Some(Duration::from_secs(20)) }
+        );
+        assert_eq!(
+            classify_failure(429, &headers(&[("retry-after-ms", "500")]), body),
+            FailureClass::RateLimited { retry_after: Some(Duration::from_millis(500)) }
+        );
+        let quota = br#"{"error":{"type":"usage_limit_reached","resets_in_seconds":3600}}"#;
+        assert_eq!(
+            classify_failure(429, &headers(&[]), quota),
+            FailureClass::QuotaExhausted { reset_after: Some(Duration::from_secs(3600)) }
+        );
+        assert!(is_concurrency_limited(429, body));
+        assert!(!is_concurrency_limited(503, body));
+        assert!(!is_concurrency_limited(429, quota));
+        assert!(!is_concurrency_limited(429, br#"{"error":{"message":"Rate limit reached for requests"}}"#));
+        assert!(is_concurrency_limited(429, "{\"error\":{\"code\":\"1302\",\"message\":\"您当前使用该API的并发数过高\"}}".as_bytes()));
     }
 
     /// 额度耗尽正文里的 resets_at 时间戳溢出 Duration 时，不应 panic，应回退到 Retry-After。
