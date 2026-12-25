@@ -1,0 +1,159 @@
+name: Magpie Windows
+on:
+  workflow_dispatch:
+    inputs:
+      sync:
+        type: boolean
+        description: Merge upstream first
+        default: false
+      warm:
+        type: boolean
+        description: Build dependencies without publishing
+        default: false
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 1,13 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: magpie-windows
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'cinitdev/CodexPlusPlus' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.head.outputs.commit }}
+      version: ${{ steps.head.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge without overwriting fork changes
+        if: github.event_name == 'schedule' || inputs.sync
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/BigPizzaV3/CodexPlusPlus.git main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "unchanged=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --no-commit --no-ff FETCH_HEAD
+          # Keep this fork's Actions policy. An unresolved merge above fails the job.
+          git restore --source=HEAD --staged --worktree -- .github/workflows
+          git diff --cached --check
+          git commit -m "Merge upstream main into Magpie fork"
+      - name: Verify fork integration markers before pushing
+        if: ${{ !inputs.warm }}
+        run: |
+          git grep -q 'cinitdev/CodexPlusPlus/releases/latest' -- crates/codex-plus-core/src/update.rs
+          git grep -q '/magpie/predict' -- crates/codex-plus-core/src/routes.rs
+          git grep -q 'magpie' -- assets/inject/native-fast-rspack.js
+      - id: head
+        if: github.event_name != 'schedule' || steps.sync.outputs.unchanged != 'true'
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            git push origin HEAD:refs/heads/main
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=3.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.commit != ''
+    runs-on: windows-latest
+    timeout-minutes: 105
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: magpie-x64
+          cache-on-failure: true
+      - name: Version and prediction tests
+        if: ${{ !inputs.warm }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/magpie-release.mjs version
+          node scripts/release-meta.mjs check "$VERSION"
+          node --test assets/inject/magpie.test.cjs
+      - run: npm ci --prefix apps/codex-plus-manager
+      - run: npm run vite:build --prefix apps/codex-plus-manager
+      - run: node scripts/prepare-sherpa-cache.mjs
+      - run: cargo build --release --locked -p codex-plus-manager --bin codex-plus-plus
+      - name: Verify Rust adapter
+        if: ${{ !inputs.warm }}
+        run: cargo test --release --locked -p codex-plus-core --lib magpie::
+      - name: Package x64 installer and portable zip
+        if: ${{ !inputs.warm }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path -LiteralPath $nsis)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          New-Item -ItemType Directory -Force dist/windows/app | Out-Null
+          Copy-Item target/release/codex-plus-plus.exe dist/windows/app/
+          Copy-Item LICENSE dist/windows/app/
+          Compress-Archive -Path dist/windows/app/* -DestinationPath "dist/windows/CodexPlusPlus-$env:VERSION-windows-x64.zip"
+          Push-Location scripts/installer/windows
+          & $nsis '/INPUTCHARSET' 'UTF8' "/DVERSION=$env:VERSION" "/DVI_VERSION=$env:VERSION.0" '/DARCH=x64' CodexPlusPlus.nsi
+          if ($LASTEXITCODE) { throw 'NSIS build failed' }
+          Pop-Location
+          node scripts/magpie-release.mjs metadata
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.warm }}
+        with:
+          name: magpie-windows-x64
+          if-no-files-found: error
+          path: |
+            dist/windows/*.zip
+            dist/windows/*-setup.exe
+            dist/windows/SHA256SUMS.txt
+            dist/windows/latest.json
+
+  release:
+    needs: [prepare, windows]
+    if: ${{ !inputs.warm && needs.prepare.outputs.commit != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: magpie-windows-x64
+      - name: Publish only after validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$COMMIT"
+          gh release create "v$VERSION" --target "$COMMIT" --title "Codex++ Magpie $VERSION · Windows x64" \
+            --notes "Windows x64 · AGPL-3.0-only · Source https://github.com/$GH_REPO/tree/$COMMIT · Predictions use the local Magpie provider." \
+            --latest ./*.zip ./*-setup.exe SHA256SUMS.txt latest.json
