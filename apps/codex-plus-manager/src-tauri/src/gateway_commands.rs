@@ -18,6 +18,7 @@ use codex_plus_core::gateway::apply::{
 use codex_plus_core::gateway::key_pool::{self, PoolSnapshot};
 use codex_plus_core::gateway::meta_sync;
 use codex_plus_core::gateway::model_sync;
+use codex_plus_core::gateway::native_models;
 use codex_plus_core::gateway::usage::{local_day, sessions::SessionUsage, shift_day, usage_range};
 use codex_plus_core::gateway::store::{
     AgentBinding, GatewayGroup, GatewaySettings, GatewayStore, KeyRotationMode,
@@ -39,6 +40,9 @@ pub struct GatewayPoolEntry {
     pub protocol: RelayProtocol,
     pub official: bool,
     pub models: Vec<String>,
+    /// 非对话、内部专用模型，不参与原生 ID 选择。只传例外，避免重复传整份目录。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub non_native_models: Vec<String>,
     pub key_count: usize,
     /// 已保存的 Key（打码，#2782）：只有标识和头尾几位，Key 原文不传给界面。订阅账号等不用 Key 的为空。
     pub keys: Vec<apply::ProviderKeyView>,
@@ -352,13 +356,15 @@ fn pool_entry(
     >,
     upstream: (Vec<String>, Vec<String>),
 ) -> GatewayPoolEntry {
+    let models = codex_plus_core::gateway::route::relay_models(relay);
     GatewayPoolEntry {
         id: relay.id.clone(),
         name: relay.name.clone(),
         base_url: relay.base_url.trim().to_string(),
         protocol: relay.protocol,
         official: codex_plus_core::official_login::member_uses_official_login_transport(relay),
-        models: codex_plus_core::gateway::route::relay_models(relay),
+        non_native_models: models.iter().filter(|model| !native_models::is_candidate(model)).cloned().collect(),
+        models,
         key_count: key_pool::expand_keys(relay).len(),
         keys: Vec::new(),
         enabled,
@@ -703,6 +709,12 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
     );
     let mut gateway = gateway;
     gateway.providers.clear();
+    // 身份摘要只在后端比较，模型选择器复用已脱敏的凭据列表。
+    for binding in gateway.bindings.values_mut() {
+        for choice in binding.native_model_defaults.values_mut() {
+            choice.account_fingerprint.clear();
+        }
+    }
     GatewayPayload {
         image_options,
         image_auto,
@@ -1878,6 +1890,29 @@ pub fn save_gateway_multi_agent_routing(
         "保存多智能体角色模型路由失败",
         result,
     )
+}
+
+#[tauri::command]
+pub async fn save_gateway_native_model_default(
+    model: String,
+    provider_id: Option<String>,
+    credential_id: Option<String>,
+) -> CommandResult<Option<GatewayPayload>> {
+    run_provider_save(move || {
+        let ctx = context();
+        let result = native_models::save_default(
+            &ctx.gateway,
+            &model,
+            provider_id.as_deref(),
+            credential_id.as_deref(),
+        ).and_then(|_| {
+            apply::refresh_enabled_coalesced_wait(&ctx)
+                .context("原生模型设置已保存，但 Agent 配置刷新失败")?;
+            notify_codex_model_catalog_changed();
+            Ok(())
+        });
+        respond("原生模型设置已保存。", "更新原生模型设置失败", result)
+    }).await
 }
 
 #[tauri::command]
@@ -5044,6 +5079,39 @@ pub fn reset_gateway_key_health(relay_id: String) -> CommandResult<Option<Gatewa
     ok("已重置该供应商的 Key 状态。", current_payload())
 }
 
+/// 清掉全部供应商的内存态 Key 状态（含手动临时停用、冷却、异常停用与熔断）。
+#[tauri::command]
+pub fn reset_all_gateway_key_health() -> CommandResult<Option<GatewayPayload>> {
+    key_pool::reset_all();
+    ok("已恢复全部 Key 状态。", current_payload())
+}
+
+/// 手动临时停用或重新启用供应商下的单个 API Key（仅存内存，重启后自动恢复）。
+#[tauri::command]
+pub fn set_gateway_key_temporarily_disabled(
+    relay_id: String,
+    key_id: String,
+    disabled: bool,
+) -> CommandResult<Option<GatewayPayload>> {
+    let gateway = match GatewayStore::default().load() {
+        Ok(gateway) => gateway,
+        Err(error) => return failed(&format!("读取本地服务配置失败：{error}"), current_payload()),
+    };
+    let Some(provider) = gateway.provider(&relay_id) else {
+        return failed(&format!("供应商不存在：{relay_id}"), current_payload());
+    };
+    let Some(runtime_key_id) = key_pool::resolve_runtime_key_id(&provider.relay, &key_id) else {
+        return failed("这个 Key 已经不在了，刷新后再试", current_payload());
+    };
+    key_pool::set_key_manually_disabled(&relay_id, &runtime_key_id, disabled);
+    let message = if disabled {
+        "已临时停用该 Key（重启后自动恢复）。"
+    } else {
+        "已重新启用该 Key。"
+    };
+    ok(message, current_payload())
+}
+
 /// 管理器启动（Tauri setup）时调用：[`start_from_saved_state`] 放到后台线程跑，不阻塞窗口出现。
 ///
 /// Codex 在 WSL 里运行时，重写配置要先查 WSL 虚拟网卡（PowerShell，最多 8 秒）再等监听绑定
@@ -5283,6 +5351,12 @@ pub fn provider_page_gateway_call(command: &str, args: serde_json::Value) -> ser
             "reset_gateway_key_health" => {
                 to_value(reset_gateway_key_health(arg(&args, "relayId")?))
             }
+            "reset_all_gateway_key_health" => to_value(reset_all_gateway_key_health()),
+            "set_gateway_key_temporarily_disabled" => to_value(set_gateway_key_temporarily_disabled(
+                arg(&args, "relayId")?,
+                arg(&args, "keyId")?,
+                arg(&args, "disabled")?,
+            )),
             "reorder_gateway_providers" => to_value(reorder_gateway_providers(arg(&args, "ids")?)),
             "add_gateway_provider_key" => to_value(add_gateway_provider_key(arg(&args, "id")?, arg(&args, "key")?)),
             "replace_gateway_provider_key" => to_value(replace_gateway_provider_key(

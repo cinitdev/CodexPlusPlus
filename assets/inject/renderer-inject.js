@@ -1293,6 +1293,8 @@
     "中风险": "Medium risk",
     "临时会话不能修改上下文窗口": "Cannot change context window for temporary chats",
     "临时会话不能应用自定义上下文窗口，请先恢复默认": "Cannot apply a custom context window to a temporary session; reset to default first",
+    "临时停用": "Temp disabled",
+    "临时停用这个 Key（仅存内存，重启后自动恢复）": "Temporarily disable this key (in-memory only; auto-restores on restart)",
     "为代理分配独立身份上下文以便追踪权限与来源。": "Assign each agent a distinct identity context for permission and origin tracking.",
     "为会话创建独立 git worktree。": "Create an isolated Git Worktree for a session.",
     "为助手长回复提供逐段聚焦的阅读引导。": "Highlight paragraphs step by step to guide reading in long assistant replies.",
@@ -1651,6 +1653,7 @@
     "原生会话归属暂不可读": "Native session ownership is currently unreadable",
     "原生会话目录暂不可用": "Native session directory is currently unavailable",
     "原生插件接口请求失败": "Native plugin API request failed",
+    "原生模型 ID": "Native model IDs",
     "原生浏览器状态": "Native browser status",
     "原生状态暂不可读": "Native state is currently unreadable",
     "原生线程归属暂不可读": "Native thread ownership is currently unreadable",
@@ -4730,6 +4733,8 @@
     "中风险": "中風險",
     "临时会话不能修改上下文窗口": "臨時會話不能修改上下文視窗",
     "临时会话不能应用自定义上下文窗口，请先恢复默认": "臨時會話不能應用程式自訂上下文視窗，請先恢復預設",
+    "临时停用": "暫時停用",
+    "临时停用这个 Key（仅存内存，重启后自动恢复）": "暫時停用這個 Key（僅存記憶體，重啟後自動恢復）",
     "为「{0}」填入新的 Key，替换掉打码显示的这一把。": "為「{0}」填入新的 Key，替換掉打碼顯示的這一把。",
     "为代理分配独立身份上下文以便追踪权限与来源。": "為代理分配獨立身份上下文以便追蹤權限與來源。",
     "为会话创建独立 git worktree。": "為會話建立獨立 git worktree。",
@@ -5129,6 +5134,7 @@
     "原生会话归属暂不可读": "原生會話歸屬暫不可讀",
     "原生会话目录暂不可用": "原生會話目錄暫不可用",
     "原生插件接口请求失败": "原生外掛介面請求失敗",
+    "原生模型 ID": "原生模型 ID",
     "原生浏览器状态": "原生瀏覽器狀態",
     "原生状态暂不可读": "原生狀態暫不可讀",
     "原生线程归属暂不可读": "原生執行緒歸屬暫不可讀",
@@ -8958,6 +8964,8 @@ function buildExtensionShareMarkdown({ name, repo, description, version }, engli
       .codex-plus-provider-key:hover { background: var(--codex-plus-bg-hover); }
       .codex-plus-provider-key label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; cursor: pointer; }
       .codex-plus-provider-key code { color: var(--codex-plus-text-secondary); font-size: 12px; }
+      .codex-plus-provider-key[data-temp-disabled="true"] code { opacity: .55; text-decoration: line-through; }
+      .codex-plus-provider-key-badge { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; color: var(--codex-plus-warning, #d97706); background: color-mix(in srgb, var(--codex-plus-warning, #d97706) 14%, transparent); white-space: nowrap; }
       /* 原生单选框替换为与 Codex 主题一致的圆形指示器；不再使用 appearance: auto 原生控件。 */
       .codex-plus-provider-key input[type="radio"] {
         appearance: none !important;
@@ -23648,6 +23656,9 @@ ${key} = ${value}`]);
       vlmApiKey: "",
       vlmModel: "",
       vlmBaseUrl: "",
+      vlmProviderId: "",
+      vlmProtocol: "",
+      vlmImageEncoding: "",
       imageCompress: false,
       zstdRequestCompression: false,
       compactionModel: "",
@@ -23695,6 +23706,9 @@ ${key} = ${value}`]);
         vlmApiKey: "",
         vlmModel: "",
         vlmBaseUrl: "",
+        vlmProviderId: "",
+        vlmProtocol: "",
+        vlmImageEncoding: "",
         imageCompress: false,
         zstdRequestCompression: false,
         compactionModel: "",
@@ -24227,6 +24241,7 @@ ${key} = ${value}`]);
     draftFromBinding: () => draftFromBinding,
     failureLabel: () => failureLabel,
     filterSessions: () => filterSessions,
+    findKeyHealth: () => findKeyHealth,
     foreignCompactionDropped: () => foreignCompactionDropped,
     formatElapsed: () => formatElapsed,
     formatMoney: () => formatMoney,
@@ -24265,6 +24280,8 @@ ${key} = ${value}`]);
     modelDispatch: () => modelDispatch,
     modelDisplay: () => modelDisplay,
     modelRoutable: () => modelRoutable,
+    nativeModelOptions: () => nativeModelOptions,
+    nativeModelTarget: () => nativeModelTarget,
     niceCeiling: () => niceCeiling,
     orderGatewayAgents: () => orderGatewayAgents,
     orderGroupMembers: () => orderGroupMembers,
@@ -24701,6 +24718,12 @@ ${count + 1}`;
     const query = normalize(text);
     return !query || normalize(agent.agent).includes(query) || normalize(agent.name).includes(query);
   }
+  function findKeyHealth(healthKeys, relayId, keyId, totalKeys) {
+    if (!healthKeys?.length) return void 0;
+    return healthKeys.find(
+      (item) => item.relayId === relayId && (item.keyId === keyId || totalKeys === 1 && item.keyId === "primary")
+    );
+  }
   function codexWebsocketPresentation(gatewayEnabled, status, relayProfilesEnabled) {
     const state = !gatewayEnabled ? "off" : status ? status.effectiveState : "legacyEnabled";
     switch (state) {
@@ -24977,11 +25000,12 @@ ${count + 1}`;
   function payloadForAgent(payload, agent) {
     if (!payload) return payload;
     const groups = groupsForAgent(payload, agent);
-    if (groups === payload.groups) return payload;
+    const nativeModelDefaults = agent === "codex" ? payload.gateway.bindings.codex?.nativeModelDefaults : void 0;
+    if (groups === payload.groups && nativeModelDefaults === payload.nativeModelDefaults) return payload;
     let cache2 = agentPayloads.get(payload);
     if (!cache2) agentPayloads.set(payload, cache2 = /* @__PURE__ */ new Map());
     let scoped = cache2.get(agent);
-    if (!scoped) cache2.set(agent, scoped = { ...payload, groups });
+    if (!scoped) cache2.set(agent, scoped = { ...payload, groups, nativeModelDefaults });
     return scoped;
   }
   function allGroups(payload) {
@@ -24998,7 +25022,7 @@ ${count + 1}`;
     const scoped = payloadForAgent(payload, agent);
     if (!scoped) return scoped;
     const exclude = scoped.gateway.bindings[groupOwner(agent)]?.poolExclude ?? [];
-    return { ...scoped, pool: agentPoolProviders(scoped, exclude) };
+    return { ...scoped, nativeModelDefaults: void 0, pool: agentPoolProviders(scoped, exclude) };
   }
   function groupModelId(id) {
     return `${GROUP_MODEL_PREFIX}${id}`;
@@ -25017,6 +25041,45 @@ ${count + 1}`;
   }
   function agentPoolProviders(payload, exclude = []) {
     return (payload?.pool ?? []).filter((entry) => providerEnabled(entry) && !exclude.includes(entry.id));
+  }
+  function nativeTargets(entry, model) {
+    const credentials = entry.credentials ?? [];
+    const usable = credentials.filter(({ settings }) => !settings.disabled && (!settings.models?.length || settings.models.some((name2) => name2.trim().toLowerCase() === model.toLowerCase())));
+    const name = maskAccountName(entry.name || entry.id);
+    if (entry.account || entry.official || credentials.some((credential) => credential.kind === "account")) {
+      return usable.filter((credential) => credential.kind === "account").map((credential) => ({
+        providerId: entry.id,
+        credentialId: credential.id,
+        label: maskAccountName(credential.label || name)
+      }));
+    }
+    return credentials.length && !usable.length ? [] : [{ providerId: entry.id, label: name }];
+  }
+  function nativeModelOptions(entries, exclude) {
+    const options = /* @__PURE__ */ new Map();
+    for (const entry of entries) {
+      if (!providerEnabled(entry) || exclude.includes(entry.id)) continue;
+      const skip = new Set([...entry.nonNativeModels ?? [], ...entry.imageModels ?? []].map((model) => model.toLowerCase()));
+      for (const model of entry.models) {
+        const key = model.toLowerCase();
+        if (skip.has(key)) continue;
+        skip.add(key);
+        const targets = nativeTargets(entry, model);
+        if (!targets.length) continue;
+        const existing = options.get(key);
+        if (existing) existing.targets.push(...targets);
+        else options.set(key, { model, targets });
+      }
+    }
+    return options;
+  }
+  function nativeModelTarget(payload, choice, exclude) {
+    const model = choice.upstreamModel;
+    const provider = servingProviders(payload, model, exclude).find((entry) => entry.id === choice.providerId);
+    if (choice.providerRemoved || !provider || (provider.source ?? "") !== choice.providerSource) return;
+    const codex = payload.agents.find((agent) => agent.agent === "codex");
+    if (codex && !codex.models.some((slug) => slug.toLowerCase() === model.toLowerCase())) return;
+    return nativeTargets(provider, model).find((target) => target.credentialId === choice.credentialId);
   }
   function agentModels(payload, exclude = []) {
     const models = [];
@@ -25047,6 +25110,8 @@ ${count + 1}`;
   function modelRoutable(payload, model, exclude = []) {
     if (disabledGroup(payload, model)) return false;
     const lower = model.trim().toLowerCase();
+    const native = payload?.nativeModelDefaults?.[lower];
+    if (payload && native) return Boolean(nativeModelTarget(payload, native, exclude));
     return agentModels(payload, exclude).some((known) => known.toLowerCase() === lower) || qualifiedProvider(payload, model.trim(), exclude) !== null;
   }
   function memoryTargetFromPicker(item, previous) {
@@ -25095,6 +25160,8 @@ ${count + 1}`;
   }
   function failureLabel(value) {
     switch (value) {
+      case "manually_disabled":
+        return "临时停用";
       case "rate_limited":
         return "被限流";
       case "quota_exhausted":
@@ -25159,9 +25226,10 @@ ${count + 1}`;
       const providerHit = matches(query, entry.name, entry.id);
       const items = entry.models.filter((model) => providerHit || matches(query, model, `${entry.id}/${model}`)).flatMap((model) => {
         const groupDisabled = Boolean(disabledGroup(payload, model));
+        const native = payload.nativeModelDefaults?.[model.toLowerCase()];
         const multi = servingProviders(payload, model, exclude).length > 1;
-        if (multi && !groupDisabled && !shared.some((known) => known.toLowerCase() === model.toLowerCase())) shared.push(model);
-        const value = multi || groupDisabled ? `${entry.id}/${model}` : model;
+        if (multi && !native && !groupDisabled && !shared.some((known) => known.toLowerCase() === model.toLowerCase())) shared.push(model);
+        const value = native || multi || groupDisabled ? `${entry.id}/${model}` : model;
         if (unlisted.has(value.toLowerCase())) return [];
         return [{
           model: value,
@@ -25174,6 +25242,13 @@ ${count + 1}`;
       });
       if (items.length) sections.push({ key: `provider:${entry.id}`, title: maskAccountName(entry.name), avatar: avatar(entry.name), items });
     }
+    const nativeItems = Object.values(payload.nativeModelDefaults ?? {}).flatMap((choice) => {
+      const target = nativeModelTarget(payload, choice, exclude);
+      const model = choice.upstreamModel;
+      if (!target || !matches(query, model, target.label, target.providerId)) return [];
+      return [{ model, label: prettyModelName(model), sub: target.label, avatar: avatar(target.label) }];
+    });
+    if (nativeItems.length) sections.push({ key: "native", title: "原生模型 ID", avatar: "", items: nativeItems });
     const autoItems = shared.filter((model) => activeAutoGroup(payload, model)).map((model) => ({
       model,
       label: prettyModelName(model),
@@ -25220,6 +25295,16 @@ ${count + 1}`;
   function modelDisplay(payload, model, exclude = [], selection) {
     const title = model.trim() || agentModels(payload, exclude)[0] || "";
     const selectedModel = modelSlugFromRowName(title);
+    const native = payload?.nativeModelDefaults?.[selectedModel.toLowerCase()];
+    if (payload && native) {
+      const target = nativeModelTarget(payload, native, exclude);
+      return {
+        title: prettyModelName(native.upstreamModel),
+        sub: target?.label ?? native.providerId,
+        group: false,
+        ...!target ? { issue: "unavailable" } : {}
+      };
+    }
     if (selection && selectedModel.toLowerCase() === `${selection.providerId}/${modelSlugFromRowName(selection.upstreamModel)}`.toLowerCase()) {
       const provider = payload?.pool.find((entry2) => entry2.id === selection.providerId);
       const unavailable = selection.providerRemoved || !provider || !providerEnabled(provider) || exclude.includes(provider.id) || (provider.source ?? "") !== selection.providerSource;
@@ -25455,7 +25540,10 @@ ${count + 1}`;
     const unhealthy = (payload?.health.keys ?? []).filter((key) => key.relayId === relayId && key.state !== "ok");
     if (unhealthy.length >= keyCount && unhealthy.length > 0) {
       const cooling = unhealthy.filter((key) => key.state === "cooling");
-      if (!cooling.length) return { state: "cooling", text: "Key 都已停用", args: [] };
+      if (!cooling.length) {
+        const allManual = unhealthy.every((key) => key.manuallyDisabled);
+        return { state: "cooling", text: allManual ? "Key 已全部临时停用" : "Key 都已停用", args: [] };
+      }
       const waits = cooling.map((key) => key.remainingMs ?? 0).filter((ms) => ms > 0);
       const left = waits.length ? formatRemaining(Math.min(...waits)) : "";
       const quota = cooling.some((key) => key.lastFailure === "quota_exhausted");
@@ -25479,10 +25567,24 @@ ${count + 1}`;
     const answered = activity.filter((agent) => agent.last?.result === "answered" && agent.last.steps.at(-1)?.relayId === relayId && nowMs - agent.last.finishedAtMs < RECENT_USE_MS).sort((left, right) => (right.last?.finishedAtMs ?? 0) - (left.last?.finishedAtMs ?? 0))[0];
     if (answered) return { state: "answered", text: "{0} 刚用过", args: [agentName(answered.agent)] };
     if (unhealthy.length) {
-      const disabled = unhealthy.filter((key) => key.state === "disabled").length;
+      const disabledKeys = unhealthy.filter((key) => key.state === "disabled");
+      const disabled = disabledKeys.length;
       const cooling = unhealthy.length - disabled;
-      if (disabled && !cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用", args: [keyCount, disabled] };
-      if (disabled && cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用 · {2} 个冷却中", args: [keyCount, disabled, cooling] };
+      const allManualDisabled = disabled > 0 && disabledKeys.every((key) => key.manuallyDisabled);
+      if (disabled && !cooling) {
+        return {
+          state: "idle",
+          text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用" : "{0} 个 Key · {1} 个已停用",
+          args: [keyCount, disabled]
+        };
+      }
+      if (disabled && cooling) {
+        return {
+          state: "idle",
+          text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用 · {2} 个冷却中" : "{0} 个 Key · {1} 个已停用 · {2} 个冷却中",
+          args: [keyCount, disabled, cooling]
+        };
+      }
       return { state: "idle", text: "{0} 个 Key · {1} 个冷却中", args: [keyCount, unhealthy.length] };
     }
     return { state: "idle", text: "{0} 个 Key", args: [Math.max(keyCount, 1)] };
@@ -25961,7 +26063,9 @@ ${count + 1}`;
     };
     for (const group of payload?.groups ?? []) if (!group.disabled && group.hideMembers) add(group);
     if (payload?.gateway.autoModels !== false) {
-      for (const group of payload?.autoGroups ?? []) if (group.hideMembers && !group.hidden) add(group);
+      for (const group of payload?.autoGroups ?? []) {
+        if (group.hideMembers && !group.hidden && !payload?.nativeModelDefaults?.[group.name.toLowerCase()]) add(group);
+      }
     }
     return hidden;
   }
@@ -28947,9 +29051,17 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     }
     const draft = state.draft;
     const keys = entry?.keys || [];
-    const keyRows = keys.map((key) => `<div class="codex-plus-provider-key"><label>${escapeHtml(key.id)}</label><code>${escapeHtml(key.masked)}</code>
+    const healthKeys = state.payload?.health?.keys || [];
+    const keyRows = keys.map((key) => {
+      const keyHealth = healthKeys.find(
+        (item) => item.relayId === entry.id && (item.keyId === key.id || (keys.length === 1 && item.keyId === "primary")),
+      );
+      const tempDisabled = Boolean(keyHealth?.manuallyDisabled);
+      return `<div class="codex-plus-provider-key" data-temp-disabled="${tempDisabled ? "true" : "false"}"><label>${escapeHtml(key.id)}</label><code>${escapeHtml(key.masked)}</code>${tempDisabled ? '<span class="codex-plus-provider-key-badge">临时停用</span>' : ""}
+        <button type="button" data-codex-gateway-key-temp-toggle="${escapeHtml(key.id)}" data-temp-disabled="${tempDisabled ? "true" : "false"}" title="${tempDisabled ? "重新启用这个 Key" : "临时停用这个 Key（仅存内存，重启后自动恢复）"}" ${busy ? "disabled" : ""}>${tempDisabled ? "重新启用" : "临时停用"}</button>
         <button type="button" data-codex-gateway-key-replace="${escapeHtml(key.id)}">替换</button>
-        ${keys.length > 1 ? `<button type="button" data-codex-gateway-key-delete="${escapeHtml(key.id)}">删除</button>` : ""}</div>`).join("");
+        ${keys.length > 1 ? `<button type="button" data-codex-gateway-key-delete="${escapeHtml(key.id)}">删除</button>` : ""}</div>`;
+    }).join("");
     const fetched = state.fetchedModels.length
       ? `上游有 ${state.fetchedModels.length} 个模型：${escapeHtml(state.fetchedModels.slice(0, 12).join("、"))}${state.fetchedModels.length > 12 ? "…" : ""} <button type="button" class="codex-plus-provider-link" data-codex-gateway-action="fill-models">全部填入</button>`
       : "";
@@ -29040,6 +29152,17 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       const label = removeAccount.dataset.label || "";
       const answer = await codexPlusAsk({ title: "移除账号？", message: `从「${entry.name}」移除账号「${label}」。`, options: [{ value: "remove", label: "移除" }] });
       if (answer) await codexPlusGatewayMutate("remove_gateway_provider_account", { id: entry.id, credentialId: removeAccount.dataset.codexGatewayAccountRemove }, { success: `已移除「${label}」。` });
+      return true;
+    }
+    const tempToggleKey = target.closest("[data-codex-gateway-key-temp-toggle]");
+    if (tempToggleKey && entry) {
+      if (tempToggleKey.disabled) return true;
+      const keyId = tempToggleKey.dataset.codexGatewayKeyTempToggle;
+      const disabled = tempToggleKey.dataset.tempDisabled !== "true";
+      await codexPlusGatewayMutate("set_gateway_key_temporarily_disabled", { relayId: entry.id, keyId, disabled }, {
+        busy: `key-temp:${keyId}`,
+        success: disabled ? "已临时停用该 Key（重启后自动恢复）。" : "已重新启用该 Key。",
+      });
       return true;
     }
     const replaceKey = target.closest("[data-codex-gateway-key-replace]");

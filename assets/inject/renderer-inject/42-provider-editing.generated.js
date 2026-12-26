@@ -1241,6 +1241,9 @@ ${key} = ${value}`]);
       vlmApiKey: "",
       vlmModel: "",
       vlmBaseUrl: "",
+      vlmProviderId: "",
+      vlmProtocol: "",
+      vlmImageEncoding: "",
       imageCompress: false,
       zstdRequestCompression: false,
       compactionModel: "",
@@ -1288,6 +1291,9 @@ ${key} = ${value}`]);
         vlmApiKey: "",
         vlmModel: "",
         vlmBaseUrl: "",
+        vlmProviderId: "",
+        vlmProtocol: "",
+        vlmImageEncoding: "",
         imageCompress: false,
         zstdRequestCompression: false,
         compactionModel: "",
@@ -1820,6 +1826,7 @@ ${key} = ${value}`]);
     draftFromBinding: () => draftFromBinding,
     failureLabel: () => failureLabel,
     filterSessions: () => filterSessions,
+    findKeyHealth: () => findKeyHealth,
     foreignCompactionDropped: () => foreignCompactionDropped,
     formatElapsed: () => formatElapsed,
     formatMoney: () => formatMoney,
@@ -1858,6 +1865,8 @@ ${key} = ${value}`]);
     modelDispatch: () => modelDispatch,
     modelDisplay: () => modelDisplay,
     modelRoutable: () => modelRoutable,
+    nativeModelOptions: () => nativeModelOptions,
+    nativeModelTarget: () => nativeModelTarget,
     niceCeiling: () => niceCeiling,
     orderGatewayAgents: () => orderGatewayAgents,
     orderGroupMembers: () => orderGroupMembers,
@@ -2294,6 +2303,12 @@ ${count + 1}`;
     const query = normalize(text);
     return !query || normalize(agent.agent).includes(query) || normalize(agent.name).includes(query);
   }
+  function findKeyHealth(healthKeys, relayId, keyId, totalKeys) {
+    if (!healthKeys?.length) return void 0;
+    return healthKeys.find(
+      (item) => item.relayId === relayId && (item.keyId === keyId || totalKeys === 1 && item.keyId === "primary")
+    );
+  }
   function codexWebsocketPresentation(gatewayEnabled, status, relayProfilesEnabled) {
     const state = !gatewayEnabled ? "off" : status ? status.effectiveState : "legacyEnabled";
     switch (state) {
@@ -2570,11 +2585,12 @@ ${count + 1}`;
   function payloadForAgent(payload, agent) {
     if (!payload) return payload;
     const groups = groupsForAgent(payload, agent);
-    if (groups === payload.groups) return payload;
+    const nativeModelDefaults = agent === "codex" ? payload.gateway.bindings.codex?.nativeModelDefaults : void 0;
+    if (groups === payload.groups && nativeModelDefaults === payload.nativeModelDefaults) return payload;
     let cache2 = agentPayloads.get(payload);
     if (!cache2) agentPayloads.set(payload, cache2 = /* @__PURE__ */ new Map());
     let scoped = cache2.get(agent);
-    if (!scoped) cache2.set(agent, scoped = { ...payload, groups });
+    if (!scoped) cache2.set(agent, scoped = { ...payload, groups, nativeModelDefaults });
     return scoped;
   }
   function allGroups(payload) {
@@ -2591,7 +2607,7 @@ ${count + 1}`;
     const scoped = payloadForAgent(payload, agent);
     if (!scoped) return scoped;
     const exclude = scoped.gateway.bindings[groupOwner(agent)]?.poolExclude ?? [];
-    return { ...scoped, pool: agentPoolProviders(scoped, exclude) };
+    return { ...scoped, nativeModelDefaults: void 0, pool: agentPoolProviders(scoped, exclude) };
   }
   function groupModelId(id) {
     return `${GROUP_MODEL_PREFIX}${id}`;
@@ -2610,6 +2626,45 @@ ${count + 1}`;
   }
   function agentPoolProviders(payload, exclude = []) {
     return (payload?.pool ?? []).filter((entry) => providerEnabled(entry) && !exclude.includes(entry.id));
+  }
+  function nativeTargets(entry, model) {
+    const credentials = entry.credentials ?? [];
+    const usable = credentials.filter(({ settings }) => !settings.disabled && (!settings.models?.length || settings.models.some((name2) => name2.trim().toLowerCase() === model.toLowerCase())));
+    const name = maskAccountName(entry.name || entry.id);
+    if (entry.account || entry.official || credentials.some((credential) => credential.kind === "account")) {
+      return usable.filter((credential) => credential.kind === "account").map((credential) => ({
+        providerId: entry.id,
+        credentialId: credential.id,
+        label: maskAccountName(credential.label || name)
+      }));
+    }
+    return credentials.length && !usable.length ? [] : [{ providerId: entry.id, label: name }];
+  }
+  function nativeModelOptions(entries, exclude) {
+    const options = /* @__PURE__ */ new Map();
+    for (const entry of entries) {
+      if (!providerEnabled(entry) || exclude.includes(entry.id)) continue;
+      const skip = new Set([...entry.nonNativeModels ?? [], ...entry.imageModels ?? []].map((model) => model.toLowerCase()));
+      for (const model of entry.models) {
+        const key = model.toLowerCase();
+        if (skip.has(key)) continue;
+        skip.add(key);
+        const targets = nativeTargets(entry, model);
+        if (!targets.length) continue;
+        const existing = options.get(key);
+        if (existing) existing.targets.push(...targets);
+        else options.set(key, { model, targets });
+      }
+    }
+    return options;
+  }
+  function nativeModelTarget(payload, choice, exclude) {
+    const model = choice.upstreamModel;
+    const provider = servingProviders(payload, model, exclude).find((entry) => entry.id === choice.providerId);
+    if (choice.providerRemoved || !provider || (provider.source ?? "") !== choice.providerSource) return;
+    const codex = payload.agents.find((agent) => agent.agent === "codex");
+    if (codex && !codex.models.some((slug) => slug.toLowerCase() === model.toLowerCase())) return;
+    return nativeTargets(provider, model).find((target) => target.credentialId === choice.credentialId);
   }
   function agentModels(payload, exclude = []) {
     const models = [];
@@ -2640,6 +2695,8 @@ ${count + 1}`;
   function modelRoutable(payload, model, exclude = []) {
     if (disabledGroup(payload, model)) return false;
     const lower = model.trim().toLowerCase();
+    const native = payload?.nativeModelDefaults?.[lower];
+    if (payload && native) return Boolean(nativeModelTarget(payload, native, exclude));
     return agentModels(payload, exclude).some((known) => known.toLowerCase() === lower) || qualifiedProvider(payload, model.trim(), exclude) !== null;
   }
   function memoryTargetFromPicker(item, previous) {
@@ -2688,6 +2745,8 @@ ${count + 1}`;
   }
   function failureLabel(value) {
     switch (value) {
+      case "manually_disabled":
+        return "临时停用";
       case "rate_limited":
         return "被限流";
       case "quota_exhausted":
@@ -2752,9 +2811,10 @@ ${count + 1}`;
       const providerHit = matches(query, entry.name, entry.id);
       const items = entry.models.filter((model) => providerHit || matches(query, model, `${entry.id}/${model}`)).flatMap((model) => {
         const groupDisabled = Boolean(disabledGroup(payload, model));
+        const native = payload.nativeModelDefaults?.[model.toLowerCase()];
         const multi = servingProviders(payload, model, exclude).length > 1;
-        if (multi && !groupDisabled && !shared.some((known) => known.toLowerCase() === model.toLowerCase())) shared.push(model);
-        const value = multi || groupDisabled ? `${entry.id}/${model}` : model;
+        if (multi && !native && !groupDisabled && !shared.some((known) => known.toLowerCase() === model.toLowerCase())) shared.push(model);
+        const value = native || multi || groupDisabled ? `${entry.id}/${model}` : model;
         if (unlisted.has(value.toLowerCase())) return [];
         return [{
           model: value,
@@ -2767,6 +2827,13 @@ ${count + 1}`;
       });
       if (items.length) sections.push({ key: `provider:${entry.id}`, title: maskAccountName(entry.name), avatar: avatar(entry.name), items });
     }
+    const nativeItems = Object.values(payload.nativeModelDefaults ?? {}).flatMap((choice) => {
+      const target = nativeModelTarget(payload, choice, exclude);
+      const model = choice.upstreamModel;
+      if (!target || !matches(query, model, target.label, target.providerId)) return [];
+      return [{ model, label: prettyModelName(model), sub: target.label, avatar: avatar(target.label) }];
+    });
+    if (nativeItems.length) sections.push({ key: "native", title: "原生模型 ID", avatar: "", items: nativeItems });
     const autoItems = shared.filter((model) => activeAutoGroup(payload, model)).map((model) => ({
       model,
       label: prettyModelName(model),
@@ -2813,6 +2880,16 @@ ${count + 1}`;
   function modelDisplay(payload, model, exclude = [], selection) {
     const title = model.trim() || agentModels(payload, exclude)[0] || "";
     const selectedModel = modelSlugFromRowName(title);
+    const native = payload?.nativeModelDefaults?.[selectedModel.toLowerCase()];
+    if (payload && native) {
+      const target = nativeModelTarget(payload, native, exclude);
+      return {
+        title: prettyModelName(native.upstreamModel),
+        sub: target?.label ?? native.providerId,
+        group: false,
+        ...!target ? { issue: "unavailable" } : {}
+      };
+    }
     if (selection && selectedModel.toLowerCase() === `${selection.providerId}/${modelSlugFromRowName(selection.upstreamModel)}`.toLowerCase()) {
       const provider = payload?.pool.find((entry2) => entry2.id === selection.providerId);
       const unavailable = selection.providerRemoved || !provider || !providerEnabled(provider) || exclude.includes(provider.id) || (provider.source ?? "") !== selection.providerSource;
@@ -3048,7 +3125,10 @@ ${count + 1}`;
     const unhealthy = (payload?.health.keys ?? []).filter((key) => key.relayId === relayId && key.state !== "ok");
     if (unhealthy.length >= keyCount && unhealthy.length > 0) {
       const cooling = unhealthy.filter((key) => key.state === "cooling");
-      if (!cooling.length) return { state: "cooling", text: "Key 都已停用", args: [] };
+      if (!cooling.length) {
+        const allManual = unhealthy.every((key) => key.manuallyDisabled);
+        return { state: "cooling", text: allManual ? "Key 已全部临时停用" : "Key 都已停用", args: [] };
+      }
       const waits = cooling.map((key) => key.remainingMs ?? 0).filter((ms) => ms > 0);
       const left = waits.length ? formatRemaining(Math.min(...waits)) : "";
       const quota = cooling.some((key) => key.lastFailure === "quota_exhausted");
@@ -3072,10 +3152,24 @@ ${count + 1}`;
     const answered = activity.filter((agent) => agent.last?.result === "answered" && agent.last.steps.at(-1)?.relayId === relayId && nowMs - agent.last.finishedAtMs < RECENT_USE_MS).sort((left, right) => (right.last?.finishedAtMs ?? 0) - (left.last?.finishedAtMs ?? 0))[0];
     if (answered) return { state: "answered", text: "{0} 刚用过", args: [agentName(answered.agent)] };
     if (unhealthy.length) {
-      const disabled = unhealthy.filter((key) => key.state === "disabled").length;
+      const disabledKeys = unhealthy.filter((key) => key.state === "disabled");
+      const disabled = disabledKeys.length;
       const cooling = unhealthy.length - disabled;
-      if (disabled && !cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用", args: [keyCount, disabled] };
-      if (disabled && cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用 · {2} 个冷却中", args: [keyCount, disabled, cooling] };
+      const allManualDisabled = disabled > 0 && disabledKeys.every((key) => key.manuallyDisabled);
+      if (disabled && !cooling) {
+        return {
+          state: "idle",
+          text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用" : "{0} 个 Key · {1} 个已停用",
+          args: [keyCount, disabled]
+        };
+      }
+      if (disabled && cooling) {
+        return {
+          state: "idle",
+          text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用 · {2} 个冷却中" : "{0} 个 Key · {1} 个已停用 · {2} 个冷却中",
+          args: [keyCount, disabled, cooling]
+        };
+      }
       return { state: "idle", text: "{0} 个 Key · {1} 个冷却中", args: [keyCount, unhealthy.length] };
     }
     return { state: "idle", text: "{0} 个 Key", args: [Math.max(keyCount, 1)] };
@@ -3554,7 +3648,9 @@ ${count + 1}`;
     };
     for (const group of payload?.groups ?? []) if (!group.disabled && group.hideMembers) add(group);
     if (payload?.gateway.autoModels !== false) {
-      for (const group of payload?.autoGroups ?? []) if (group.hideMembers && !group.hidden) add(group);
+      for (const group of payload?.autoGroups ?? []) {
+        if (group.hideMembers && !group.hidden && !payload?.nativeModelDefaults?.[group.name.toLowerCase()]) add(group);
+      }
     }
     return hidden;
   }
