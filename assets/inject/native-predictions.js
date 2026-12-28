@@ -348,29 +348,47 @@
   // 本机 app-server 客户端，直接接收结果，不再等待不存在的 window 消息。
   async function sendLocal(request, entry) {
     const { id, method, params } = request;
+    let failureCode = "local_client_resolution_failed";
+    let pending;
+    const release = () => {
+      const handle = pending;
+      pending = null;
+      try { handle?.[Symbol.dispose]?.(); } catch { diagnostic("local_release_failed", { method }); }
+    };
     try {
-      const client = entry?.client ?? await root.__codexPlusResolveLocalHostClient();
+      const client = await root.__codexPlusResolveLocalHostClient();
       if (!state.pending.has(id)) return;
       if (client?.hostId !== "local" || client.disposed === true || typeof client.sendRequest !== "function") {
         deliver(id, { error: { code: "local_client_unavailable" } });
         return;
       }
-      if (entry) entry.client = client;
-      const result = await client.sendRequest(method, params, {
-        requestId: id, timeoutMs: method === "thread/sample" ? sampleDeadlineMs + 1000 : 10_000,
+      // 桌面端管理器自行分配 RPC ID，选项中即使只有 requestId: undefined 也会被拒绝。
+      // id 仅用于本窗口关联回包，不能拿来取消管理器的请求。
+      failureCode = "local_request_failed";
+      pending = client.sendRequest(method, params, {
+        timeoutMs: method === "thread/sample" ? sampleDeadlineMs + 1000 : 10_000,
       });
+      if (entry) entry.release = release;
+      const result = await pending;
       deliver(id, { result });
     } catch (error) {
-      const code = Number.isInteger(error?.code) ? error.code : "local_request_failed";
+      const code = Number.isInteger(error?.code) ? error.code : failureCode;
       deliver(id, { error: { code, message: String(error?.message ?? "") } });
+    } finally {
+      if (entry) entry.release = null;
+      release();
     }
   }
 
   function send(message, entry) {
-    if (message.type === "mcp-request" && (entry?.client || typeof root.__codexPlusResolveLocalHostClient === "function")) {
+    if (message.type === "mcp-request" && typeof root.__codexPlusResolveLocalHostClient === "function") {
       void sendLocal(message.request, entry);
       return true;
     }
+    return sendLegacy(message);
+  }
+
+  function sendLegacy(message) {
     const target = bridge();
     if (!target) return false;
     try {
@@ -446,7 +464,7 @@
     if (!thread || typeof thread !== "object" || (thread.id && thread.id !== threadId)) {
       const code = message?.error?.code;
       diagnostic("thread_read_failed", { code: Number.isInteger(code) ? code :
-        ["local_client_unavailable", "local_request_failed", "legacy_transport_failed"].includes(code)
+        ["local_client_unavailable", "local_client_resolution_failed", "local_request_failed", "legacy_transport_failed"].includes(code)
           ? code : message ? "invalid_thread" : "timeout_or_unavailable" });
       return null;
     }
@@ -521,9 +539,21 @@
 
   function cancelEntry(entry, reason) {
     if (entry.done) return;
-    // 先丢弃迟到回包。只有旧桥接需要 abandon，新客户端用原始 ID 直接取消采样。
+    // 先丢弃迟到回包。新版有可释放句柄时立即释放，否则由管理器执行超时。
     settle(entry, null);
-    if (!entry.local) send({ type: "mcp-request-abandon", hostId: "local", requestId: entry.requestId });
+    if (entry.local) {
+      entry.release?.();
+      entry.release = null;
+    } else {
+      cancelLegacySample(entry, reason);
+    }
+    // 超时结果保留在缓存里，避免同一回合反复消耗额度；其它取消原因允许之后重新请求。
+    if (reason !== "deadline" && state.samples.get(entry.key) === entry) state.samples.delete(entry.key);
+    diagnostic("sample_canceled", { reason });
+  }
+
+  function cancelLegacySample(entry, reason) {
+    sendLegacy({ type: "mcp-request-abandon", hostId: "local", requestId: entry.requestId });
     const cancelId = nextId("thread/sample/cancel");
     let timer = null;
     state.pending.set(cancelId, (message) => {
@@ -531,20 +561,14 @@
       diagnostic("sample_cancel_acknowledged", { reason, error: message?.error?.code ?? null });
     });
     timer = root.setTimeout?.(() => state.pending.delete(cancelId), 10_000) ?? null;
-    if (entry.local && !entry.client) {
-      // 解析客户端期间已经取消，原始请求尚未发出。
-      deliver(cancelId, { result: {} });
-    } else if (!send({
+    if (!sendLegacy({
       type: "mcp-request",
       hostId: "local",
       request: { id: cancelId, method: "thread/sample/cancel", params: { requestId: entry.requestId } },
       coalesce: false,
-    }, entry)) {
+    })) {
       deliver(cancelId, { error: { code: "transport_unavailable" } });
     }
-    // 超时结果保留在缓存里，避免同一回合反复消耗额度；其它取消原因允许之后重新请求。
-    if (reason !== "deadline" && state.samples.get(entry.key) === entry) state.samples.delete(entry.key);
-    diagnostic("sample_canceled", { reason });
   }
 
   function cancelAll(reason) {
@@ -562,6 +586,7 @@
       turnId: target.latestTurnId,
       requestId,
       local: typeof root.__codexPlusResolveLocalHostClient === "function",
+      release: null,
       done: false,
       waiters: 0,
       timer: null,

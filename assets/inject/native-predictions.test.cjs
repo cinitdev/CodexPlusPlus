@@ -162,6 +162,7 @@ async function runSamplingTests() {
       async getHostId() { return "local"; },
       async sendRequest(method, params, options) {
         assert.equal(this, client);
+        if ("requestId" in options) throw new Error("App-server request IDs are assigned by the manager");
         calls.push({method, params, options});
         if (method === "thread/read") return {thread:{id:params.threadId, modelProvider:"custom-relay"}};
         return {text:'{"suggestion":"下一步"}'};
@@ -183,25 +184,34 @@ async function runSamplingTests() {
     await flush();
     assert.equal(sent.length, 0, "新版不得再经由 Electron 发送 mcp-request");
     const result = await live;
+    assert.ok(result, "管理器必须接受读取与采样的请求参数");
     assert.equal(result.text, "下一步");
     assert.equal(await catchUp, result);
     const samples = calls.filter(c => c.method === "thread/sample");
     assert.equal(samples.length, 1);
     assert.equal(samples[0].params.turnTrigger, "composer_predictions");
     assert.equal(samples[0].params.model, undefined);
-    assert.match(samples[0].options.requestId, /^thread\/sample:codex-plus-/);
+    assert.ok(calls.some(c => c.method === "thread/read"));
+    for (const {method, options} of calls) {
+      assert.deepEqual(Object.keys(options), ["timeoutMs"]);
+      assert.equal(options.timeoutMs, method === "thread/read" ? 10000 : 46000);
+    }
     assert.equal(api.state.pending.size, 0);
   }
   {
     const { api, window, sent, runTimers } = harness();
     api.observePreference(true);
     const calls = [];
+    let finish;
+    let disposed = 0;
+    const pending = new Promise(resolve => { finish = resolve; });
+    pending[Symbol.dispose] = () => { disposed++; };
     window.__codexPlusResolveLocalHostClient = async () => ({
       hostId: "local",
       sendRequest(method, params, options) {
         calls.push({method, params, options});
         if (method === "thread/read") return {thread:{modelProvider:"custom-relay"}};
-        if (method === "thread/sample") return new Promise(() => {});
+        if (method === "thread/sample") return pending;
         return {};
       },
     });
@@ -210,22 +220,29 @@ async function runSamplingTests() {
     runTimers(45000);
     assert.equal(await sample, null);
     await flush();
-    assert.deepEqual(calls.map(c => c.method), ["thread/read", "thread/sample", "thread/sample/cancel"]);
-    assert.equal(calls[2].params.requestId, calls[1].options.requestId);
+    assert.deepEqual(calls.map(c => c.method), ["thread/read", "thread/sample"]);
+    assert.equal(disposed, 1);
+    finish({text:'{"suggestion":"迟到的回复"}'});
+    await flush();
+    assert.equal(disposed, 1);
+    assert.equal(await api.request({}, target()), null);
+    assert.equal(calls.length, 2);
+    assert.ok(!api.state.diagnostics.some(d => d.event === "sample_completed"));
     assert.equal(sent.length, 0);
     assert.equal(api.state.pending.size, 0);
   }
-  for (const resolver of [
-    async () => null,
-    async () => ({hostId:"ssh",sendRequest:()=>assert.fail("remote")}),
-    async () => ({hostId:"local",sendRequest:async () => {throw new Error("private content");}}),
+  for (const [code, resolver] of [
+    ["local_client_unavailable", async () => null],
+    ["local_client_unavailable", async () => ({hostId:"ssh",sendRequest:()=>assert.fail("remote")})],
+    ["local_client_resolution_failed", async () => {throw new Error("private content");}],
+    ["local_request_failed", async () => ({hostId:"local",sendRequest:async () => {throw new Error("private content");}})],
   ]) {
     const { api, window, sent } = harness();
     api.observePreference(true);
     window.__codexPlusResolveLocalHostClient = resolver;
     assert.equal(await api.request({}, target()), null);
     assert.equal(sent.length, 0);
-    assert.ok(api.state.diagnostics.some(d => d.event === "thread_read_failed"));
+    assert.ok(api.state.diagnostics.some(d => d.event === "thread_read_failed" && d.code === code));
     assert.doesNotMatch(JSON.stringify(api.state.diagnostics), /private content/);
     assert.equal(api.state.pending.size, 0);
   }
