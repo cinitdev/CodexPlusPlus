@@ -151,6 +151,84 @@ async function runGateTests() {
 }
 
 async function runSamplingTests() {
+  // 26.1212 的 Electron 不接受旧的 mcp-request 消息。运行时客户端直接返回 RPC 结果。
+  {
+    const { api, window, sent } = harness();
+    api.observePreference(true);
+    const calls = [];
+    const client = {
+      // 新版 renderer 收到的是跨进程代理，hostId 属性本身也可能是函数。
+      hostId: () => {},
+      async getHostId() { return "local"; },
+      async sendRequest(method, params, options) {
+        assert.equal(this, client);
+        calls.push({method, params, options});
+        if (method === "thread/read") return {thread:{id:params.threadId, modelProvider:"custom-relay"}};
+        return {text:'{"suggestion":"下一步"}'};
+      },
+    };
+    const runtime = fs.readFileSync(require.resolve("./renderer-inject/91-extension-runtime.js"), "utf8");
+    const resolver = runtime.match(/window\.__codexPlusResolveLocalHostClient = async \(\) => \{[^]*?\n    \};/);
+    assert.ok(resolver, "local client resolver");
+    vm.runInNewContext(resolver[0], {window, codexPlusAppServerClient: async host => {
+      assert.equal(host, "local");
+      return client;
+    }});
+    window.electronBridge.sendMessageFromView = async message => {
+      sent.push(message);
+      throw new Error("mcp-request is not implemented in Electron");
+    };
+    const live = api.request({}, target());
+    const catchUp = api.request({}, target("turn-1", "catch_up"));
+    await flush();
+    assert.equal(sent.length, 0, "新版不得再经由 Electron 发送 mcp-request");
+    const result = await live;
+    assert.equal(result.text, "下一步");
+    assert.equal(await catchUp, result);
+    const samples = calls.filter(c => c.method === "thread/sample");
+    assert.equal(samples.length, 1);
+    assert.equal(samples[0].params.turnTrigger, "composer_predictions");
+    assert.equal(samples[0].params.model, undefined);
+    assert.match(samples[0].options.requestId, /^thread\/sample:codex-plus-/);
+    assert.equal(api.state.pending.size, 0);
+  }
+  {
+    const { api, window, sent, runTimers } = harness();
+    api.observePreference(true);
+    const calls = [];
+    window.__codexPlusResolveLocalHostClient = async () => ({
+      hostId: "local",
+      sendRequest(method, params, options) {
+        calls.push({method, params, options});
+        if (method === "thread/read") return {thread:{modelProvider:"custom-relay"}};
+        if (method === "thread/sample") return new Promise(() => {});
+        return {};
+      },
+    });
+    const sample = api.request({}, target());
+    for (let i=0; i<4; i++) await flush();
+    runTimers(45000);
+    assert.equal(await sample, null);
+    await flush();
+    assert.deepEqual(calls.map(c => c.method), ["thread/read", "thread/sample", "thread/sample/cancel"]);
+    assert.equal(calls[2].params.requestId, calls[1].options.requestId);
+    assert.equal(sent.length, 0);
+    assert.equal(api.state.pending.size, 0);
+  }
+  for (const resolver of [
+    async () => null,
+    async () => ({hostId:"ssh",sendRequest:()=>assert.fail("remote")}),
+    async () => ({hostId:"local",sendRequest:async () => {throw new Error("private content");}}),
+  ]) {
+    const { api, window, sent } = harness();
+    api.observePreference(true);
+    window.__codexPlusResolveLocalHostClient = resolver;
+    assert.equal(await api.request({}, target()), null);
+    assert.equal(sent.length, 0);
+    assert.ok(api.state.diagnostics.some(d => d.event === "thread_read_failed"));
+    assert.doesNotMatch(JSON.stringify(api.state.diagnostics), /private content/);
+    assert.equal(api.state.pending.size, 0);
+  }
   {
     const { api, sent } = harness();
     api.runtime.update({ ...enabled, nativePredictionsLocalApiConfigured: false });

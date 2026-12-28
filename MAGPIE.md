@@ -19,6 +19,10 @@
 
 ## 验证与更新
 
+桌面端 26.1212 通过 Codex++ 解析本机客户端，直接调用 `sendRequest`。切换到新版本后需重新启动桌面端，让已加载的预测脚本更新。Stepwise 和环境建议有单独的开关，无法代替原生输入预测。
+
+排查时可在 Codex++ 日志里搜索 `renderer.native_predictions.`。重点看 `thread_read_failed`、`sample_skipped`、`sample_started`、`sample_failed` 和 `sample_completed`。`suggested: false` 表示模型没有提供建议。这些诊断不记录对话、预测文本或密钥。
+
 - 用 Node 24 执行 `node --test assets/inject/native-predictions.test.cjs`。可运行 `node scripts/magpie-assets.cjs "完整的 webview.asar 路径"` 在本地离线检查桌面资源兼容性，不需要上传资源。
 - 在本分支使用“检查更新”。自动检查与自动下载沿用已有偏好。仅信任本 fork 发布的包和校验值。
 - GitHub Actions 每天按 UTC 01:17、13:17 检查上游 main。手动运行 Magpie Windows 时勾选 Merge upstream first 可立即同步。没有新提交时定时任务跳过构建。

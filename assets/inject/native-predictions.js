@@ -305,6 +305,9 @@
   }
 
   function observePreference(value) {
+    if (typeof value === "boolean" && value !== state.preference && runtime.relax("local")) {
+      diagnostic("preference", { enabled: value });
+    }
     if (typeof value === "boolean") state.preference = value;
     return value;
   }
@@ -334,11 +337,46 @@
     return `${kind}:codex-plus-${random}`;
   }
 
-  function send(message) {
+  function deliver(id, message) {
+    const pending = state.pending.get(id);
+    if (!pending) return;
+    state.pending.delete(id);
+    pending(message);
+  }
+
+  // 26.1212 的 Electron 消息分发器明确拒绝 mcp-request。使用同一窗口已解析的
+  // 本机 app-server 客户端，直接接收结果，不再等待不存在的 window 消息。
+  async function sendLocal(request, entry) {
+    const { id, method, params } = request;
+    try {
+      const client = entry?.client ?? await root.__codexPlusResolveLocalHostClient();
+      if (!state.pending.has(id)) return;
+      if (client?.hostId !== "local" || client.disposed === true || typeof client.sendRequest !== "function") {
+        deliver(id, { error: { code: "local_client_unavailable" } });
+        return;
+      }
+      if (entry) entry.client = client;
+      const result = await client.sendRequest(method, params, {
+        requestId: id, timeoutMs: method === "thread/sample" ? sampleDeadlineMs + 1000 : 10_000,
+      });
+      deliver(id, { result });
+    } catch (error) {
+      const code = Number.isInteger(error?.code) ? error.code : "local_request_failed";
+      deliver(id, { error: { code, message: String(error?.message ?? "") } });
+    }
+  }
+
+  function send(message, entry) {
+    if (message.type === "mcp-request" && (entry?.client || typeof root.__codexPlusResolveLocalHostClient === "function")) {
+      void sendLocal(message.request, entry);
+      return true;
+    }
     const target = bridge();
     if (!target) return false;
     try {
-      Promise.resolve(target.sendMessageFromView(message)).catch(() => {});
+      Promise.resolve(target.sendMessageFromView(message)).catch(() => {
+        if (message.request) deliver(message.request.id, { error: { code: "legacy_transport_failed" } });
+      });
       return true;
     } catch {
       return false;
@@ -353,10 +391,7 @@
       if (!data || typeof data !== "object") return;
       if (data.type === "mcp-response" && (data.hostId ?? "local") === "local") {
         const key = String(data.message?.id ?? "");
-        const pending = state.pending.get(key);
-        if (!pending) return;
-        state.pending.delete(key);
-        pending(data.message);
+        deliver(key, data.message);
         return;
       }
       if (data.type === "mcp-notification" && (data.hostId ?? "local") === "local" && data.method === "turn/started") {
@@ -393,9 +428,28 @@
     if (typeof threadId !== "string" || !threadId) return null;
     const cached = state.providers.get(threadId);
     if (cached && Date.now() - cached.at < providerTtlMs) return cached.value;
+    // 预加载脚本可能先于管理器桥接启动。仅等到原生客户端解析器可用。
+    if (root.__codexPlusNativeFastResponseLoaded && !root.__codexPlusResolveLocalHostClient) {
+      for (let i = 0; i < 30 && !root.__codexPlusResolveLocalHostClient; i++) {
+        await new Promise(resolve => root.setTimeout(resolve, 100));
+      }
+      if (!root.__codexPlusResolveLocalHostClient) {
+        diagnostic("thread_read_failed", { code: "local_client_not_ready" });
+        return null;
+      }
+    }
+    if (!runtime.relax("local")) return null;
+    const provider = runtime.status().provider;
     const message = await request("thread/read", { threadId, includeTurns: false });
+    if (runtime.status().provider !== provider) return null;
     const thread = message?.result?.thread;
-    if (!thread || typeof thread !== "object") return null;
+    if (!thread || typeof thread !== "object" || (thread.id && thread.id !== threadId)) {
+      const code = message?.error?.code;
+      diagnostic("thread_read_failed", { code: Number.isInteger(code) ? code :
+        ["local_client_unavailable", "local_request_failed", "legacy_transport_failed"].includes(code)
+          ? code : message ? "invalid_thread" : "timeout_or_unavailable" });
+      return null;
+    }
     const value = {
       provider: typeof thread.modelProvider === "string" ? thread.modelProvider : null,
       model: typeof thread.model === "string" && thread.model ? thread.model : null,
@@ -467,10 +521,9 @@
 
   function cancelEntry(entry, reason) {
     if (entry.done) return;
-    // 先结束本地请求（迟到回包从此被丢弃），再清理主进程里仍在排队的请求，
-    // 最后用原始请求 ID 调用 thread/sample/cancel 停掉已经开始的采样。
+    // 先丢弃迟到回包。只有旧桥接需要 abandon，新客户端用原始 ID 直接取消采样。
     settle(entry, null);
-    send({ type: "mcp-request-abandon", hostId: "local", requestId: entry.requestId });
+    if (!entry.local) send({ type: "mcp-request-abandon", hostId: "local", requestId: entry.requestId });
     const cancelId = nextId("thread/sample/cancel");
     let timer = null;
     state.pending.set(cancelId, (message) => {
@@ -478,12 +531,17 @@
       diagnostic("sample_cancel_acknowledged", { reason, error: message?.error?.code ?? null });
     });
     timer = root.setTimeout?.(() => state.pending.delete(cancelId), 10_000) ?? null;
-    send({
+    if (entry.local && !entry.client) {
+      // 解析客户端期间已经取消，原始请求尚未发出。
+      deliver(cancelId, { result: {} });
+    } else if (!send({
       type: "mcp-request",
       hostId: "local",
       request: { id: cancelId, method: "thread/sample/cancel", params: { requestId: entry.requestId } },
       coalesce: false,
-    });
+    }, entry)) {
+      deliver(cancelId, { error: { code: "transport_unavailable" } });
+    }
     // 超时结果保留在缓存里，避免同一回合反复消耗额度；其它取消原因允许之后重新请求。
     if (reason !== "deadline" && state.samples.get(entry.key) === entry) state.samples.delete(entry.key);
     diagnostic("sample_canceled", { reason });
@@ -503,6 +561,7 @@
       threadId: target.threadId,
       turnId: target.latestTurnId,
       requestId,
+      local: typeof root.__codexPlusResolveLocalHostClient === "function",
       done: false,
       waiters: 0,
       timer: null,
@@ -567,14 +626,14 @@
         },
       },
       coalesce: false,
-    });
+    }, entry);
     if (!sent) {
       diagnostic("sample_transport_unavailable", {});
       settle(entry, null);
       return entry;
     }
     entry.timer = root.setTimeout?.(() => cancelEntry(entry, "deadline"), sampleDeadlineMs) ?? null;
-    diagnostic("sample_started", { trigger: target.generationTrigger ?? null });
+    diagnostic("sample_started", { trigger: target.generationTrigger ?? null, transport: entry.local ? "app-server" : "legacy" });
     return entry;
   }
 
@@ -642,12 +701,19 @@
     return (async () => {
       const details = await threadProvider(target.threadId);
       if (!runtime.relax("local") || runtime.status().provider !== status.provider) return null;
-      if (!details?.provider?.trim()) return null;
+      if (!details) return null;
+      if (!details.provider?.trim()) {
+        diagnostic("sample_skipped", { reason: "provider_missing" });
+        return null;
+      }
       if (!customProvider(details.provider)) {
         return officialAllowed ? delegate(service, target, callback) : null;
       }
       // thread/sample 继承已加载线程的供应商。切换后的旧线程不能向旧供应商继续采样。
-      if (details.provider !== status.provider) return null;
+      if (details.provider !== status.provider) {
+        diagnostic("sample_skipped", { reason: "provider_mismatch" });
+        return null;
+      }
       if (state.preference !== true) {
         diagnostic("sample_skipped", { reason: "preference" });
         return null;
