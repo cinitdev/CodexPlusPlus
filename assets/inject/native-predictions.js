@@ -8,6 +8,7 @@
   const handle = "window.__codexPlusNativePredictions";
   const promptVersion = "codex-plus-native-predictions-v1";
   const sampleDeadlineMs = 45_000;
+  const failedSampleRetryCooldownMs = 60_000;
   const providerTtlMs = 5 * 60_000;
   const maxCachedSamples = 32;
   const maxSuggestionLength = 600;
@@ -531,6 +532,7 @@
   function settle(entry, value) {
     if (entry.done) return;
     entry.done = true;
+    entry.retryAt = value == null ? Date.now() + failedSampleRetryCooldownMs : null;
     if (entry.timer != null) root.clearTimeout?.(entry.timer);
     entry.timer = null;
     state.pending.delete(entry.requestId);
@@ -685,6 +687,10 @@
   function sample(target, signal, details) {
     const key = `${target.threadId}\u0000${target.latestTurnId}`;
     let entry = state.samples.get(key);
+    if (entry?.retryAt != null && Date.now() >= entry.retryAt) {
+      state.samples.delete(key);
+      entry = null;
+    }
     if (!entry) {
       // 同一对话只保留最新回合；旧回合仍在进行的采样直接取消。
       for (const [otherKey, other] of [...state.samples]) {

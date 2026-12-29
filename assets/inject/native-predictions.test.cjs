@@ -231,6 +231,35 @@ async function runSamplingTests() {
     assert.equal(sent.length, 0);
     assert.equal(api.state.pending.size, 0);
   }
+  {
+    const { api, window } = harness();
+    api.observePreference(true);
+    let sampleCalls = 0;
+    window.__codexPlusResolveLocalHostClient = async () => ({
+      hostId: "local",
+      sendRequest(method, params) {
+        if (method === "thread/read") return { thread: { modelProvider: "custom-relay" } };
+        if (method === "thread/sample") {
+          sampleCalls++;
+          if (sampleCalls === 1) return Promise.reject(Object.assign(new Error("request canceled"), { code: 499 }));
+          return { text: '{"suggestion":"重新尝试后生成"}' };
+        }
+        return {};
+      },
+    });
+
+    assert.equal(await api.request({}, target()), null);
+    assert.equal(sampleCalls, 1);
+    const failed = api.state.samples.values().next().value;
+    assert.ok(failed.retryAt > Date.now());
+    assert.equal(await api.request({}, target()), null, "冷却期内复用失败结果，避免重复请求");
+    assert.equal(sampleCalls, 1);
+
+    failed.retryAt = Date.now() - 1;
+    const retried = await api.request({}, target());
+    assert.equal(retried.text, "重新尝试后生成");
+    assert.equal(sampleCalls, 2, "冷却期过后同一会话同一回合可以重试");
+  }
   for (const [code, resolver] of [
     ["local_client_unavailable", async () => null],
     ["local_client_unavailable", async () => ({hostId:"ssh",sendRequest:()=>assert.fail("remote")})],

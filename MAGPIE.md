@@ -19,7 +19,7 @@
 
 ## 验证与更新
 
-桌面端 26.1212 通过 Codex++ 解析本机客户端，直接调用 `sendRequest`。读取会话和采样均由桌面端管理器分配请求 ID，传入 `requestId` 会被拒绝。超时后丢弃迟到的结果，客户端提供可释放句柄时会立即释放。切换到新版本后需重新启动桌面端，让已加载的预测脚本更新。Stepwise 和环境建议有单独的开关，无法代替原生输入预测。
+桌面端 26.1212 通过 Codex++ 解析本机客户端，直接调用 `sendRequest`。读取会话和采样均由桌面端管理器分配请求 ID，传入 `requestId` 会被拒绝。桌面端的 `thread/sample` 最长等待 30 秒，较慢的供应商请求可能被取消并在 Magpie 显示 499。失败结果冷却 60 秒，同一线程和回合在冷却结束后再次触发预测时会重试。超时后丢弃迟到的结果，客户端提供可释放句柄时会立即释放。切换到新版本后需重新启动桌面端，让已加载的预测脚本更新。Stepwise 和环境建议有单独的开关，无法代替原生输入预测。
 
 排查时可在 Codex++ 日志里搜索 `renderer.native_predictions.`。重点看 `thread_read_failed`、`sample_skipped`、`sample_started`、`sample_failed` 和 `sample_completed`。`suggested: false` 表示模型没有提供建议。这些诊断不记录对话、预测文本或密钥。
 
