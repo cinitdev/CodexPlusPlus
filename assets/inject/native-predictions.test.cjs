@@ -384,6 +384,9 @@ async function runSamplingTests() {
     assert.equal(message.request.params.disableMcp, true);
     assert.equal(message.request.params.turnTrigger, "composer_predictions");
     assert.match(message.request.params.prompt, /Return only JSON matching this schema/);
+    assert.match(message.request.params.prompt, /multiple sentences/);
+    assert.match(message.request.params.prompt, /task IDs/);
+    assert.doesNotMatch(message.request.params.prompt, /one short, concrete sentence/);
     // 同一源回合的 catch-up 请求复用进行中的采样。
     const second = api.request({}, target("turn-1", "catch_up"), null, null, null);
     await flush();
@@ -512,7 +515,7 @@ async function runSamplingTests() {
   assert.equal(parsed("{\"suggestion\":\"   \"}"), JSON.stringify({ ok: true, suggestion: null }));
   assert.equal(api.parseSuggestion("{\"suggestion\":1}").ok, false);
   assert.equal(api.parseSuggestion(null).ok, false);
-  assert.equal(api.parseSuggestion(`{"suggestion":"${"x".repeat(900)}"}`).suggestion.length, 600);
+  assert.equal(api.parseSuggestion(`{"suggestion":"${"x".repeat(1500)}"}`).suggestion.length, 1200);
 }
 
 async function runPatchedCallSiteTests() {

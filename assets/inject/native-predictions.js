@@ -6,12 +6,12 @@
   const id = "[A-Za-z_$][\\w$]*";
   const featureGate = "`4290031608`";
   const handle = "window.__codexPlusNativePredictions";
-  const promptVersion = "codex-plus-native-predictions-v1";
+  const promptVersion = "codex-plus-native-predictions-v2";
   const sampleDeadlineMs = 45_000;
   const failedSampleRetryCooldownMs = 60_000;
   const providerTtlMs = 5 * 60_000;
   const maxCachedSamples = 32;
-  const maxSuggestionLength = 600;
+  const maxSuggestionLength = 1200;
 
   // 状态挂在 window 上：设置心跳会重新执行本脚本，进行中的采样和去重缓存不能丢。
   const state = root.__codexPlusNativePredictionsState && typeof root.__codexPlusNativePredictionsState === "object"
@@ -485,14 +485,15 @@
     additionalProperties: false,
   });
 
-  // 自行编写的提示词：只要求模型给出用户下一句可能输入的话，不调用工具、不回答问题。
+  // 提示词保持官方预测的任务边界：预测用户下一条消息，同时保留用户惯用的详细程度。
   const prompt = [
-    "Predict the next message the user is most likely to type into the composer of this conversation.",
-    "Base it on the whole conversation, especially the assistant's latest reply.",
-    "Write it in the user's own voice and in the same language the user has been using.",
-    "Keep it to one short, concrete sentence the user could send as-is.",
-    "Do not answer, explain, greet, or speak as the assistant; do not repeat the assistant's text; do not call tools.",
-    "If there is no confident prediction, use null.",
+    "Predict the single most likely next message the user will send in this conversation.",
+    "Use the entire conversation, giving the greatest weight to the latest assistant reply, the user's current task, and the user's established writing style.",
+    "Write the message exactly as the user would likely type it, in the user's language and voice.",
+    "Preserve concrete task IDs, project names, model names, device names, requested checks, constraints, ordering, and follow-up requirements when they are likely to appear in the next message.",
+    "A prediction may contain multiple sentences, a checklist, quoted text, or a code block when that matches the user's recent messages. Keep the user's original level of detail and directness.",
+    "Do not answer the task as the assistant, explain the prediction, describe the conversation, or invent a new objective.",
+    "Return null only when there is no sufficiently likely next message. Do not provide alternatives.",
     "",
     `Return only JSON matching this schema: ${responseSchema}`,
   ].join("\n");
